@@ -2,8 +2,8 @@
 # 不要直接執行，用 scripts/esp32c3_build.sh。
 cmake_minimum_required(VERSION 3.22)
 
-set(FIRMWARE rtos CACHE STRING "rtos，或只給測試用的 burst、trouble")
-set_property(CACHE FIRMWARE PROPERTY STRINGS rtos burst trouble)
+set(FIRMWARE rtos CACHE STRING "rtos，或只給測試用的 slow、burst、trouble")
+set_property(CACHE FIRMWARE PROPERTY STRINGS rtos slow burst trouble)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(MINIMAL_BUILD ON) # 只編用得到的元件

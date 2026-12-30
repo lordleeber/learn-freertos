@@ -10,6 +10,8 @@ export IDF_SKIP_CHECK_SUBMODULES=1   # 只下載了用得到的 submodule
 export PATH=$IDF_TOOLS_PATH/tools/riscv32-esp-elf/esp-15.2.0_20251204/riscv32-esp-elf/bin:$PATH
 ESP_QEMU=$IDF_TOOLS_PATH/tools/qemu-riscv32/esp_develop_9.2.2_20260417/qemu/bin/qemu-system-riscv32
 
+ESP_READY=$IDF_TOOLS_PATH/.installed # 全部裝好才會有
+
 # Python 套件：官方方法裝在 python_env/，--github 裝在 github-python/
 ESP_PYTHON=$(command -v python3)
 for _env in "$IDF_TOOLS_PATH"/python_env/idf6.1_py*_env/bin/python; do

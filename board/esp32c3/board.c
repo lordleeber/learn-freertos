@@ -13,8 +13,11 @@
 #include "esp_clk_tree.h"
 #include "esp_err.h"
 #include "esp_intr_alloc.h"
+#include "esp_timer.h"
+#include "experiment.h"
 #include "hal/uart_ll.h"
 #include "soc/interrupts.h"
+#include "soc/soc_caps.h"
 #include "stack_guard.h"
 
 #define UART_BAUD 115200
@@ -56,14 +59,43 @@ uint32_t board_millis(void)
 
 /* ---- UART 送出 ---- */
 
+/* tx_room()：還能放幾個字。STM32 只有一格，這裡是一個 128 bytes 的硬體 FIFO */
+#if UART_CHAR_US > 0
+/* QEMU 的 UART 送字不花時間。對照組在這裡補上：記著 FIFO 裡的字什麼時候會全部送完 */
+static int64_t s_tx_done_us;
+
+static uint32_t tx_room(void)
+{
+    int64_t left = s_tx_done_us - esp_timer_get_time();
+    uint32_t used = left > 0 ? (uint32_t)(left / UART_CHAR_US) + 1u : 0u;
+
+    return used < SOC_UART_FIFO_LEN ? SOC_UART_FIFO_LEN - used : 0u;
+}
+#else
+static uint32_t tx_room(void)
+{
+    return uart_ll_get_txfifo_len(s_uart);
+}
+#endif
+
 bool board_uart_ready(void)
 {
-    /* STM32 一次只能放一個字，這裡是一個 128 bytes 的硬體 FIFO */
-    return uart_ll_get_txfifo_len(s_uart) > 0u;
+    if (tx_room() > 0u) {
+        return true;
+    }
+    /* 滿了就先睡 1 ms，不要讓 log task 一直問：它的優先權比 idle 高，連續送超過 5 秒的話，
+     * idle 一次都輪不到，看門狗會以為出事。1 ms 只送得出 11.5 個字，FIFO 不會因此空下來 */
+    vTaskDelay(1);
+    return false;
 }
 
 void board_uart_put(char c)
 {
+#if UART_CHAR_US > 0
+    int64_t now = esp_timer_get_time();
+
+    s_tx_done_us = (s_tx_done_us > now ? s_tx_done_us : now) + UART_CHAR_US;
+#endif
     uart_ll_write_txfifo(s_uart, (const uint8_t *)&c, 1);
 }
 

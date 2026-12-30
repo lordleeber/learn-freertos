@@ -71,6 +71,10 @@ class Stream(unittest.TestCase):
         self.assertTrue(self.errs(["ESP-ROM", good[0].replace("BOOT", "BOOX"), *good[1:]], esp_idf=True))
         self.assertTrue(self.errs(["ESP-ROM"], esp_idf=True))
 
+    def test_line_numbers_count_the_boot_text(self):
+        errors = self.errs(["ESP-ROM", "entry", *log(BOOT), "abort()"], esp_idf=True)
+        self.assertTrue(any("第 4 行" in e for e in errors), errors)
+
     def test_reboot_fails_with_boot_text(self):
         once = ["ESP-ROM", *log(BOOT, (200, "LED", 0, 1))]
         self.assertTrue(any("重啟" in e for e in self.errs(once + once, esp_idf=True)))
@@ -654,7 +658,9 @@ class Status(unittest.TestCase):
         first = short(6, 23250, 22600)
         self.assertTrue(self.run_(first, self.report(1006)).errors)
         self.assertEqual(self.run_(first, self.report(1006), esp_idf=True).errors, [])
-        # 差太多，或不是第一次，就不能放過
+        # 只能多算，不能少算；差太多，或不是第一次，也不能放過
+        self.assertTrue(self.run_(short(1000, 945000, 945000), self.report(2000), esp_idf=True).errors)
+        self.assertTrue(self.run_(short(1000, 1000000, 1045000), self.report(2000), esp_idf=True).errors)
         self.assertTrue(self.run_(short(6, 80000, 80000), self.report(1006), esp_idf=True).errors)
         self.assertTrue(self.run_(self.report(1000), short(1006, 23250, 22600), esp_idf=True).errors)
 

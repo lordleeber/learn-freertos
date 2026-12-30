@@ -144,6 +144,7 @@ details p { margin: .6rem 0 0; }
 <div class="cmd"><p>在 repo 根目錄執行</p><pre>scripts/esp32c3_build.sh
 scripts/esp32c3_test.sh | grep -E '==|心跳|LED . 應|遺失|回應|結果'</pre></div>
 <div class="out"><p>實際輸出</p><pre>esp32c3_build: rtos 完成
+esp32c3_build: slow 完成
 esp32c3_build: burst 完成
 esp32c3_build: trouble 完成
 == task
@@ -155,7 +156,7 @@ LED 1 應切換 85 次，紀錄 85 次，最多晚 0 ms
 連續送出 240 筆，收到 240 筆，遺失 0 筆 <b class="mk">②</b>
 結果：通過
 == uart
-LED 0 應切換 3 次，紀錄 3 次，最多晚 0 ms
+LED 0 應切換 2 次，紀錄 2 次，最多晚 0 ms
 LED 1 應切換 1 次，紀錄 1 次，最多晚 0 ms
 心跳 1 筆，間隔最小 500／中位 500／最大 500 ms <b class="mk">③</b>
 命令 1000 條，回應 1000 個
@@ -168,11 +169,12 @@ LED 1 應切換 1 次，紀錄 1 次，最多晚 0 ms
 <p>判定用的是同一支 <code>check_log.py</code>，規定也一樣。還可以問得更嚴格：兩顆晶片送出來的事件，是不是連時間都一樣？</p>
 <div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu &gt;/dev/null &amp;&amp; cmake --build --preset qemu &gt;/dev/null
 tests/sh/test_esp32c3.sh | tail -3</pre></div>
-<div class="out"><p>實際輸出</p><pre>再跑一次：1010 行逐字相同
-和 STM32 比：60 秒內 865 筆事件，時間與內容都相同 <b class="mk">①</b>
+<div class="out"><p>實際輸出</p><pre>和 STM32 比：60 秒內 865 筆事件，時間與內容都相同 <b class="mk">①</b>
+UART 和 115200 一樣慢，看門狗開著：命令 2000 條，回應 2000 個 <b class="mk">②</b>
 出事時會停住，而且判定抓得到；關掉看門狗就抓不到佔著 CPU 的 task</pre></div>
 <ol class="notes">
 <li><b class="mk">①</b> 865 筆事件，每一筆的毫秒數與內容都相同。</li>
+<li><b class="mk">②</b> 模擬器送字不花時間，太理想了。這一項把 UART 調成和 115200 一樣慢，再連續送 2,000 條命令。</li>
 </ol>
 <p>這代表搬家的過程沒有改變程式的邏輯。它<strong>不代表</strong>兩顆晶片一樣快：模擬器裡的時間，是每個指令固定算幾奈秒換來的。</p>
 <figure class="fig">
@@ -243,10 +245,10 @@ $5,500,BEAT,0*0E</pre></div>
 
 <h2 id="s4">15.4　硬體層：UART 一次可以來好幾個字</h2>
 <p>STM32 的 UART 只有一格，來一個字就要拿走一個。ESP32-C3 的 UART 有一條 128 格的隊伍（FIFO），由硬體自己排。所以中斷處理要一次拿到沒有為止：</p>
-<figure class="code" data-rev="WORK"><p class="cap"><b>board/esp32c3/board.c:91–99</b> 先清掉通知，再拿字</p><pre><span class="ln" data-n="91"><i class="kw">static</i> <i class="kw">void</i> on_uart(<i class="kw">void</i> *arg)</span><span class="ln" data-n="92">{</span><span class="ln" data-n="93">    (<i class="kw">void</i>)arg;</span><span class="ln" data-n="94">    <i class="cmt">/* 先清旗標再拿字。反過來的話，拿完之後、清掉之前才到的字，通知會一起被清掉，那個字就卡在 FIFO 裡 */</i></span><span class="ln hl" data-n="95">    uart_ll_clr_intsts_mask(s_uart, RX_ARRIVED);</span><span class="ln" data-n="96">    <i class="kw">do</i> {</span><span class="ln" data-n="97">        USART1_IRQHandler();</span><span class="ln hl" data-n="98">    } <i class="kw">while</i> (uart_ll_get_rxfifo_len(s_uart) &gt; <i class="num">0u</i>);</span><span class="ln" data-n="99">}</span></pre></figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>board/esp32c3/board.c:123–131</b> 先清掉通知，再拿字</p><pre><span class="ln" data-n="123"><i class="kw">static</i> <i class="kw">void</i> on_uart(<i class="kw">void</i> *arg)</span><span class="ln" data-n="124">{</span><span class="ln" data-n="125">    (<i class="kw">void</i>)arg;</span><span class="ln" data-n="126">    <i class="cmt">/* 先清旗標再拿字。反過來的話，拿完之後、清掉之前才到的字，通知會一起被清掉，那個字就卡在 FIFO 裡 */</i></span><span class="ln hl" data-n="127">    uart_ll_clr_intsts_mask(s_uart, RX_ARRIVED);</span><span class="ln" data-n="128">    <i class="kw">do</i> {</span><span class="ln" data-n="129">        USART1_IRQHandler();</span><span class="ln hl" data-n="130">    } <i class="kw">while</i> (uart_ll_get_rxfifo_len(s_uart) &gt; <i class="num">0u</i>);</span><span class="ln" data-n="131">}</span></pre></figure>
 <p>裡面呼叫的 <code>USART1_IRQHandler()</code> 就是第 10a 步寫的那一個，一個字都沒改。名稱是 STM32 的，看起來有點怪，但留著它，<code>app/command.c</code> 就不必知道自己在哪一顆晶片上。</p>
 <h3>「滿了」是大於，還是大於等於</h3>
-<figure class="code" data-rev="WORK"><p class="cap"><b>board/esp32c3/board.c:81–84</b> 一個字的差別</p><pre><span class="ln" data-n="81"><i class="cmt">/* 晶片的說明寫著：FULL 是 FIFO 裡「超過」門檻才通知。門檻是 1，所以單獨一個字不會觸發，</i></span><span class="ln" data-n="82"><i class="cmt"> * 要靠 TOUT：FIFO 有字，但過了一陣子都沒有新的。QEMU 剛好「等於」門檻也會通知，看不出這個差別 */</i></span><span class="ln hl" data-n="83"><i class="pre">#define</i> RX_ARRIVED (UART_INTR_RXFIFO_FULL | UART_INTR_RXFIFO_TOUT)</span><span class="ln" data-n="84"><i class="pre">#define</i> RX_IDLE_BITS <i class="num">20</i> <i class="cmt">/* 兩個字的時間，115200 是 0.17 ms */</i></span></pre></figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>board/esp32c3/board.c:113–116</b> 一個字的差別</p><pre><span class="ln" data-n="113"><i class="cmt">/* 晶片的說明寫著：FULL 是 FIFO 裡「超過」門檻才通知。門檻是 1，所以單獨一個字不會觸發，</i></span><span class="ln" data-n="114"><i class="cmt"> * 要靠 TOUT：FIFO 有字，但過了一陣子都沒有新的。QEMU 剛好「等於」門檻也會通知，看不出這個差別 */</i></span><span class="ln hl" data-n="115"><i class="pre">#define</i> RX_ARRIVED (UART_INTR_RXFIFO_FULL | UART_INTR_RXFIFO_TOUT)</span><span class="ln" data-n="116"><i class="pre">#define</i> RX_IDLE_BITS <i class="num">20</i> <i class="cmt">/* 兩個字的時間，115200 是 0.17 ms */</i></span></pre></figure>
 <p>如果只靠「滿了」這個通知，命令最後的換行會孤伶伶地留在 FIFO 裡，直到下一條命令進來才被看到。<strong>模擬器測不出這個問題</strong>，因為樂鑫的 QEMU 在剛好等於門檻時也會通知。我們是讀暫存器說明才發現的，真正的驗證要等第 15b 步。</p>
 
 <h2 id="s5">15.5　出事的時候，換成 ESP-IDF 來說</h2>
@@ -256,7 +258,7 @@ $5,500,BEAT,0*0E</pre></div>
 echo '[["h", ["-"]]]' &gt;build/lab/hog.json
 SIM_BOARD=esp32c3 SIM_WATCHDOG=1 SIM_FIRMWARE=build/esp32c3/trouble.bin \
     SIM_COMMANDS=build/lab/hog.json SIM_UNTIL_MS=7100 \
-    scripts/sim_test.sh build/lab/hog --esp-idf --beat-ms 500 | tail -1
+    scripts/sim_test.sh build/lab/hog --beat-ms 500 | tail -1
 sed -n '/RSP/,$p' build/lab/hog/uart.log | tr -d '\r' | grep -vE '0x|^$'</pre></div>
 <div class="out"><p>實際輸出</p><pre>結果：不通過 <b class="mk">①</b>
 $1,0,RSP,0,OK,fault,0*3E
@@ -278,7 +280,7 @@ E (10042) task_wdt: Aborting.
 E (10042) task_wdt: Print CPU 0 (current core) registers
 Core  0 register dump:
 Stack memory:
-ELF file SHA256: 216446178 <b class="mk">⑥</b>
+ELF file SHA256: c54dfe26e <b class="mk">⑥</b>
 CPU halted.</pre></div>
 <ol class="notes">
 <li><b class="mk">①</b> 判定不通過，因為事件中間出現了不是事件的文字。</li>
@@ -321,6 +323,7 @@ scripts/test_all.sh</pre></div>
 <div><h4>把 STM32 的 stack 數字照抄過來</h4><p><strong>後果</strong>：只剩四分之一，跑一陣子才壞。</p><p><strong>做法</strong>：用 bytes 寫，讓程式換算。</p></div>
 <div><h4>在 app_main() 裡呼叫 vTaskStartScheduler()</h4><p><strong>後果</strong>：排程器早就啟動了，它不是設計成可以啟動兩次的。</p><p><strong>做法</strong>：建立完 task 就讓 <code>app_main()</code> 結束。</p></div>
 <div><h4>邊建立 task，邊假設它們還沒開始跑</h4><p><strong>後果</strong>：比較急的 task 馬上執行，用到還不存在的 queue。</p><p><strong>做法</strong>：先建立 queue 再建立 task，或像這一章一樣先調到最急。</p></div>
+<div><h4>等硬體的時候一直問，不肯睡</h4><p><strong>後果</strong>：idle task 輪不到，看門狗以為出事。我們送 UART 的 log task 就是這樣，連續送 5 秒，整個韌體就停住了。</p><p><strong>做法</strong>：要等比較久，就用 <code>vTaskDelay()</code> 讓出 CPU。</p></div>
 <div><h4>先拿字，再清中斷的通知</h4><p><strong>後果</strong>：兩個動作之間才到的字，通知被一起清掉，那個字卡住。</p><p><strong>做法</strong>：先清通知，再拿到沒有為止。</p></div>
 <div><h4>把 ESP-IDF 的紀錄全部關掉</h4><p><strong>後果</strong>：看門狗停機時只剩一堆暫存器，沒有原因。</p><p><strong>做法</strong>：保留「錯誤」這一級。</p></div>
 <div><h4>模擬器通過，就當作板子會動</h4><p><strong>後果</strong>：15.4 節的換行就是反例。</p><p><strong>做法</strong>：查清楚模型和晶片哪裡不同，把它列成上板要驗的項目。</p></div>

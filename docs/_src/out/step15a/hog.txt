@@ -18,5 +18,5 @@ E (10042) task_wdt: Aborting.
 E (10042) task_wdt: Print CPU 0 (current core) registers
 Core  0 register dump:
 Stack memory:
-ELF file SHA256: 216446178
+ELF file SHA256: c54dfe26e
 CPU halted.

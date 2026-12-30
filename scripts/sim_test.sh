@@ -103,10 +103,10 @@ if [[ $BOARD == esp32c3 ]]; then
         -drive "file=$RUN/efuse.bin,if=none,format=raw,id=efuse"
         -global driver=nvram.esp32c3.efuse,property=drive,value=efuse
         -global "driver=timer.esp32c3.timg,property=wdt_disable,value=$watchdog")
-    gpio=()
+    gpio=() format=(--esp-idf)
 else
     machine=(-M olimex-stm32-h405 -kernel "$FIRMWARE" -device loader,file="$RUN/presses.hex")
-    gpio=(--gpio-log "$OUT/qemu.log")
+    gpio=(--gpio-log "$OUT/qemu.log") format=()
 fi
 
 # -icount：時間由執行的指令數換算，每次結果相同；sleep=off：閒置時直接跳到下一個中斷
@@ -136,7 +136,7 @@ wait "$capture" || code=$?
 if ((code != 0)); then
     if ((code == 124)); then
         echo "sim: 逾時，$LIMIT 秒內沒有跑到 $UNTIL ms。已收到的部分判定如下：" >&2
-        { python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" || true; } | tail -n 10 >&2
+        { python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" "${format[@]}" || true; } | tail -n 10 >&2
     else
         echo "sim: UART 紀錄沒有收完（capture 結束碼 $code）" >&2
         cat "$OUT/qemu.stderr" >&2
@@ -144,4 +144,4 @@ if ((code != 0)); then
     exit 2
 fi
 
-python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" "${gpio[@]}" "${JUDGE[@]}"
+python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" "${format[@]}" "${gpio[@]}" "${JUDGE[@]}"

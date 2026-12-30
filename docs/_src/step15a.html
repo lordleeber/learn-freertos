@@ -50,7 +50,7 @@
 <h3>先跑一次</h3>
 <p>第一次要先安裝，做法在 <a href="#s6">15.6 節</a>。裝好之後：</p>
 @@CMD accept@@
-@@OUT accept | 5 10 15@@
+@@OUT accept | 6 11 16@@
 <ol class="notes">
 <li><b class="mk">①</b> 每個 task 都準時：60 秒裡 LED 0 切換 300 次，一次都沒有晚。</li>
 <li><b class="mk">②</b> queue 一筆都沒有弄丟。</li>
@@ -58,9 +58,10 @@
 </ol>
 <p>判定用的是同一支 <code>check_log.py</code>，規定也一樣。還可以問得更嚴格：兩顆晶片送出來的事件，是不是連時間都一樣？</p>
 @@CMD same@@
-@@OUT same | 2@@
+@@OUT same | 1 2@@
 <ol class="notes">
 <li><b class="mk">①</b> 865 筆事件，每一筆的毫秒數與內容都相同。</li>
+<li><b class="mk">②</b> 模擬器送字不花時間，太理想了。這一項把 UART 調成和 115200 一樣慢，再連續送 2,000 條命令。</li>
 </ol>
 <p>這代表搬家的過程沒有改變程式的邏輯。它<strong>不代表</strong>兩顆晶片一樣快：模擬器裡的時間，是每個指令固定算幾奈秒換來的。</p>
 <figure class="fig">
@@ -169,6 +170,7 @@ scripts/test_all.sh</pre></div>
 <div><h4>把 STM32 的 stack 數字照抄過來</h4><p><strong>後果</strong>：只剩四分之一，跑一陣子才壞。</p><p><strong>做法</strong>：用 bytes 寫，讓程式換算。</p></div>
 <div><h4>在 app_main() 裡呼叫 vTaskStartScheduler()</h4><p><strong>後果</strong>：排程器早就啟動了，它不是設計成可以啟動兩次的。</p><p><strong>做法</strong>：建立完 task 就讓 <code>app_main()</code> 結束。</p></div>
 <div><h4>邊建立 task，邊假設它們還沒開始跑</h4><p><strong>後果</strong>：比較急的 task 馬上執行，用到還不存在的 queue。</p><p><strong>做法</strong>：先建立 queue 再建立 task，或像這一章一樣先調到最急。</p></div>
+<div><h4>等硬體的時候一直問，不肯睡</h4><p><strong>後果</strong>：idle task 輪不到，看門狗以為出事。我們送 UART 的 log task 就是這樣，連續送 5 秒，整個韌體就停住了。</p><p><strong>做法</strong>：要等比較久，就用 <code>vTaskDelay()</code> 讓出 CPU。</p></div>
 <div><h4>先拿字，再清中斷的通知</h4><p><strong>後果</strong>：兩個動作之間才到的字，通知被一起清掉，那個字卡住。</p><p><strong>做法</strong>：先清通知，再拿到沒有為止。</p></div>
 <div><h4>把 ESP-IDF 的紀錄全部關掉</h4><p><strong>後果</strong>：看門狗停機時只剩一堆暫存器，沒有原因。</p><p><strong>做法</strong>：保留「錯誤」這一級。</p></div>
 <div><h4>模擬器通過，就當作板子會動</h4><p><strong>後果</strong>：15.4 節的換行就是反例。</p><p><strong>做法</strong>：查清楚模型和晶片哪裡不同，把它列成上板要驗的項目。</p></div>

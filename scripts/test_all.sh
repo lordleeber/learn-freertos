@@ -8,8 +8,8 @@ for preset in host qemu blackpill; do
     cmake --preset "$preset" >/dev/null
     cmake --build --preset "$preset"
 done
-esp32c3="ESP32-C3 沒有測：還沒執行 scripts/setup_esp32c3.sh"
-if [[ -d .tools/esp-idf ]]; then
+esp32c3="ESP32-C3 沒有測：scripts/setup_esp32c3.sh 還沒執行，或沒有做完"
+if [[ -f .tools/espressif/.installed ]]; then
     echo "== 編譯 esp32c3"
     scripts/esp32c3_build.sh
     esp32c3="含 ESP32-C3"

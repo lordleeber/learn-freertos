@@ -13,7 +13,7 @@ scripts/baseline_test.sh  # 三份基線（裸機、FreeRTOS、按鍵）同時�
 scripts/button_test.sh # 從模擬器外部按 100 次（含抖動），紀錄在 build/sim-btn/
 scripts/command_test.sh # 送 1,000 條命令，逐筆核對回應，紀錄在 build/sim-cmd/
 scripts/setup_esp32c3.sh # ESP-IDF 與樂鑫的 QEMU（約 3.9 GB）。連不到 PyPI 的環境加 --github
-scripts/esp32c3_build.sh # 編 ESP32-C3 的三個韌體到 build/esp32c3/
+scripts/esp32c3_build.sh # 編 ESP32-C3 的韌體到 build/esp32c3/
 scripts/esp32c3_test.sh  # ESP32-C3 的三項驗收，紀錄在 build/sim-esp32c3/
 scripts/build_book.py  # 改了 docs/_src/ 之後重建教學頁；--check 只核對
 ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
@@ -71,4 +71,4 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - UART 收字不花時間，也不會漏：上一個字還沒拿走，下一個就在外面等。所以硬體溢位（ORE）在這裡測不到。
 - 核心有沒有真的在切換 task，看 `-d int`：例外 11 是 SVC、14 是 PendSV、15 是 SysTick。
 - 監控介面的 `xp /1wx 位址` 讀得到 SysTick、NVIC 這些 CPU 內部暫存器，不必改韌體。
-- ESP32-C3：設 `SIM_BOARD=esp32c3` 用同一支 `sim_test.sh`，判定要加 `--esp-idf`。它沒有模擬 GPIO、stack 護欄與切換 CPU 頻率，看門狗預設關掉（`SIM_WATCHDOG=1` 打開）。
+- ESP32-C3：設 `SIM_BOARD=esp32c3` 用同一支 `sim_test.sh`，它會替判定加上 `--esp-idf`。它沒有模擬 GPIO、stack 護欄與切換 CPU 頻率，看門狗預設關掉（`SIM_WATCHDOG=1` 打開）。

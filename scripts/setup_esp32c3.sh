@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 安裝 ESP32-C3 要用的東西：ESP-IDF v6.1.1、RISC-V GCC、樂鑫的 QEMU，全部放在 .tools/，不動系統。
-# 只做 STM32 的話不需要。先跑過 scripts/setup.sh 再跑這支，要下載約 600 MB，裝好約 5 GB。
+# 只做 STM32 的話不需要。先跑過 scripts/setup.sh 再跑這支，要下載約 700 MB，裝好約 3.9 GB。
 #
 # 用法：scripts/setup_esp32c3.sh              Python 套件用 ESP-IDF 官方的方法裝（從 PyPI）
 #       scripts/setup_esp32c3.sh --github     連不到 PyPI 時：全部從 GitHub 抓，見 esp32c3_from_github.sh
@@ -16,6 +16,7 @@ COMMIT=051e4c4eb20346e043cdd47bc388fde75ff8af63
 die() { echo "setup_esp32c3: 錯誤：$*" >&2; exit 1; }
 
 [[ ${1:-} == "" || ${1:-} == --github ]] || die "不認得的參數：$1"
+rm -f -- "$ESP_READY" # 中途失敗的話，就當作沒有安裝
 for cmd in git python3 cmake ninja; do
     command -v "$cmd" >/dev/null || die "找不到 $cmd，請先照 README 的「系統套件」安裝"
 done
@@ -25,7 +26,7 @@ if [[ ${1:-} == --github ]]; then
     "$ROOT/scripts/esp32c3_from_github.sh"
     . "$ROOT/scripts/esp32c3_env.sh" # 現在才有 github-lib/ 可以加進搜尋路徑
 else
-    /sbin/ldconfig -p | grep -q 'libslirp\.so\.0' || die "少了 libslirp，請先執行 sudo apt install libslirp0"
+    /sbin/ldconfig -p | grep 'libslirp\.so\.0' >/dev/null || die "少了 libslirp，請先執行 sudo apt install libslirp0"
 fi
 
 if [[ ! -e $IDF_PATH ]]; then
@@ -52,4 +53,5 @@ fi
 . "$ROOT/scripts/esp32c3_env.sh"
 "$ESP_PYTHON" -c 'import esptool, kconfgen' || die "Python 套件不完整"
 "$ESP_QEMU" --version >/dev/null || die "樂鑫的 QEMU 不能執行"
+touch "$ESP_READY" # test_all.sh 看這個檔案決定要不要測 ESP32-C3
 echo "setup_esp32c3: 完成"

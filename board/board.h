@@ -36,7 +36,7 @@ bool board_button_irq_ack(void);
 
 /* 輪詢送出，送完最後一個字元進資料暫存器才返回。 */
 void board_uart_write(const char *data, size_t len);
-/* 上面那個拆成兩半：能不能再放一個字、放一個字。 */
+/* 上面那個拆成兩半：能不能再放一個字、放一個字。不能放時，ESP32-C3 會先睡 1 ms 才回答，所以只能在 task 裡問。 */
 bool board_uart_ready(void);
 void board_uart_put(char c);
 

@@ -7,7 +7,7 @@
 ```bash
 sudo apt install libslirp0 python3-venv    # 樂鑫的 QEMU 與 ESP-IDF 要用
 scripts/setup_esp32c3.sh                   # 全部放在 .tools/，下載約 700 MB，裝好約 3.9 GB
-scripts/esp32c3_build.sh                   # 編三個韌體
+scripts/esp32c3_build.sh                   # 編四個韌體，後三個只給測試用
 scripts/esp32c3_test.sh                    # 三項驗收
 ```
 
