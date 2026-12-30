@@ -75,6 +75,33 @@ void event_step(const char *task, const char *stage, uint32_t priority)
     event_unlock();
 }
 
+void event_reply(uint32_t n, const char *result, const char *command, uint32_t value)
+{
+    char buf[PROTO_LINE_MAX + 1u];
+    proto_msg m;
+
+    event_lock();
+    proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), "RSP");
+    proto_u32(&m, n);
+    proto_str(&m, result);
+    proto_str(&m, command);
+    proto_u32(&m, value);
+    send(&m);
+    event_unlock();
+}
+
+void event_text(const char *evt, const char *text)
+{
+    char buf[PROTO_LINE_MAX + 1u];
+    proto_msg m;
+
+    event_lock();
+    proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), evt);
+    proto_str(&m, text);
+    send(&m);
+    event_unlock();
+}
+
 void event_fault(const char *kind, const char *task)
 {
     char buf[PROTO_LINE_MAX + 1u];

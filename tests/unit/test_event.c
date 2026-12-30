@@ -181,6 +181,24 @@ static void test_fault_details_fit_in_the_worst_case(void)
     }
 }
 
+/* 命令的回應與說明，在最長的時候也要放得下一行 */
+static void test_replies_fit_in_the_worst_case(void)
+{
+    s_now = 4294967295u;
+    event_reply(4294967295u, "GARBLED", "-", 0);
+    event_reply(4294967295u, "UNKNOWN", "-", 0);
+    event_reply(4294967295u, "OK", "led", 10000);
+    event_text("HELP", "fault <stack|heap|cpu|assert>");
+    TEST_ASSERT_NOT_NULL(strstr(s_out, ",RSP,4294967295,GARBLED,-,0*"));
+    TEST_ASSERT_NOT_NULL(strstr(s_out, ",RSP,4294967295,UNKNOWN,-,0*"));
+    TEST_ASSERT_NOT_NULL(strstr(s_out, ",RSP,4294967295,OK,led,10000*"));
+    TEST_ASSERT_NOT_NULL(strstr(s_out, ",HELP,fault <stack|heap|cpu|assert>*"));
+    TEST_ASSERT_EQUAL_INT(0, s_unlocked_reads);
+    for (const char *line = s_out; *line != '\0'; line = strchr(line, '\n') + 1) {
+        TEST_ASSERT_LESS_OR_EQUAL_size_t(64, strcspn(line, "\n") + 1u + 10u - strcspn(line + 1, ","));
+    }
+}
+
 static void test_long_file_name_still_gets_out(void)
 {
     event_assert("a_really_long_file_name_that_does_not_fit_in_one_line.c", 4294967295u);
@@ -198,6 +216,7 @@ int main(void)
     RUN_TEST(test_fault_while_handing_over_a_line_leaves_a_gap);
     RUN_TEST(test_fault_flushes_what_is_waiting_first);
     RUN_TEST(test_fault_details_fit_in_the_worst_case);
+    RUN_TEST(test_replies_fit_in_the_worst_case);
     RUN_TEST(test_long_file_name_still_gets_out);
     return UNITY_END();
 }

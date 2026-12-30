@@ -307,6 +307,114 @@ class LedRate(unittest.TestCase):
                 self.assertTrue(any("頻率" in e for e in self.run_(*events).errors))
 
 
+    def test_led_command_may_change_the_rate_without_a_press(self):
+        """led 命令先送 RATE，緊接著就是它的回應。"""
+        steady = [(200, "LED", 0, 1), (400, "LED", 0, 0), (700, "LED", 0, 1), self.LED1]
+        ok = [(250, "RATE", 0, 300), (250, "RSP", 0, "OK", "led", 300)]
+        r = self.run_(*sorted([*steady, *ok], key=lambda e: e[0]))
+        self.assertEqual(r.errors, [])
+        # 同一個值再設一次：不送 RATE，只有回應
+        same = [(450, "RSP", 1, "OK", "led", 300)]
+        self.assertEqual(self.run_(*sorted([*steady, *ok, *same], key=lambda e: e[0])).errors, [])
+        for name, extra in {"說好了卻沒換": [(250, "RSP", 0, "OK", "led", 300)],
+                            "換成別的值": [(250, "RATE", 0, 300), (250, "RSP", 0, "OK", "led", 250)],
+                            "中間隔著別的事件": [(250, "RATE", 0, 300), (250, "BEAT", 0), (250, "RSP", 0, "OK", "led", 300)],
+                            }.items():
+            with self.subTest(name):
+                r = self.run_(*sorted([*steady, *extra], key=lambda e: e[0]))
+                self.assertTrue(any("頻率" in e for e in r.errors))
+
+
+class Commands(unittest.TestCase):
+    """PC 送了哪些命令、每一條應該得到什麼回應，PC 端都知道。"""
+
+    SENT = [["led 250\n", ["OK", "led", 250]], ["\r\n", None], ["hepl\n", ["UNKNOWN", "-", 0]], ["stat\n", ["OK", "stat", 0]]]
+    BYTES = 8 + 2 + 5 + 5
+    LED = [(10, "RATE", 0, 250), (10, "RSP", 0, "OK", "led", 250)]
+    BAD = (11, "RSP", 1, "UNKNOWN", "-", 0)
+    STAT = [(12, "RSP", 2, "OK", "stat", 0), (13, "STAT", 13000, 1, 5000, 5000), (13, "TASK", "IDLE", 300, 13000)]
+
+    def run_(self, *events, rx=(BYTES, 0, 0), sent=SENT, **kw):
+        tail = [(13, "RX", *rx)] if rx else []
+        return cl.check(log(BOOT, *events, *tail), commands=sent, **kw)
+
+    def errs(self, *events, **kw):
+        return self.run_(*events, **kw).errors
+
+    def test_every_command_answered_correctly(self):
+        r = self.run_(*self.LED, self.BAD, *self.STAT)
+        self.assertEqual((r.errors, r.commands, r.replies), ([], 3, 3))
+
+    def test_missing_reply_fails(self):
+        self.assertTrue(any("回應" in e for e in self.errs(*self.LED, self.BAD)))
+
+    def test_wrong_reply_fails_and_shows_the_command(self):
+        wrong = (11, "RSP", 1, "ARG", "led", 0)
+        self.assertTrue(any("hepl" in e for e in self.errs(*self.LED, wrong, *self.STAT)))
+
+    def test_extra_or_repeated_reply_fails(self):
+        extra = (14, "RSP", 3, "OK", "help", 0)
+        self.assertTrue(any("回應" in e for e in self.errs(*self.LED, self.BAD, *self.STAT, extra)))
+
+    def test_reply_numbers_must_be_consecutive(self):
+        skipped = (11, "RSP", 2, "UNKNOWN", "-", 0)
+        self.assertTrue(any("編號" in e for e in self.errs(*self.LED, skipped, *self.STAT)))
+
+    def test_byte_count_must_match_what_was_sent(self):
+        good = [*self.LED, self.BAD, *self.STAT]
+        self.assertTrue(any("bytes" in e for e in self.errs(*good, rx=(self.BYTES - 1, 0, 0))))
+        self.assertTrue(any("RX" in e for e in self.errs(*good, rx=None)))
+
+    def test_lost_bytes_fail_unless_expected(self):
+        good = [*self.LED, self.BAD, *self.STAT]
+        self.assertTrue(any("丟掉" in e for e in self.errs(*good, rx=(self.BYTES, 1, 0))))
+        self.assertTrue(any("硬體" in e for e in self.errs(*good, rx=(self.BYTES, 0, 1))))
+
+    def test_stat_must_be_followed_by_a_report(self):
+        self.assertTrue(any("狀態回報" in e for e in self.errs(*self.LED, self.BAD, self.STAT[0])))
+
+    def test_help_lists_every_command(self):
+        sent = [["help\n", ["OK", "help", 0]], ["stat\n", ["OK", "stat", 0]]]
+        head = (10, "RSP", 0, "OK", "help", 0)
+        stat = [(12, "RSP", 1, "OK", "stat", 0), *self.STAT[1:]]
+        usage = [(10, "HELP", u) for u in ("help", "stat", "led <20-10000>", "fault <stack|heap|cpu|assert>")]
+        self.assertEqual(self.errs(head, *usage, *stat, sent=sent, rx=(10, 0, 0)), [])
+        self.assertTrue(any("help" in e for e in self.errs(head, *usage[1:], *stat, sent=sent, rx=(10, 0, 0))))
+
+    # ---- 故意送太快：字會丟掉，但不能執行到沒有送過的命令 ----
+
+    FLOOD = [[f"led {v}\n", ["OK", "led", v]] for v in (300, 301, 302, 303)] + [["stat\n", ["OK", "stat", 0]]]
+    FLOOD_BYTES = 8 * 4 + 5
+
+    def flood(self, *led, rx=(FLOOD_BYTES, 9, 0)):
+        """led：每一筆是收到的毫秒數，None 代表 GARBLED。"""
+        events, n = [], 0
+        for v in led:
+            if v:
+                events += [(10, "RATE", 0, v), (10, "RSP", n, "OK", "led", v)]
+            else:
+                events.append((10, "RSP", n, "GARBLED", "-", 0))
+            n += 1
+        events += [(12, "RSP", n, "OK", "stat", 0), *self.STAT[1:]]
+        return self.run_(*events, rx=rx, sent=self.FLOOD, expect_lost=True)
+
+    def test_flood_with_honest_losses_passes(self):
+        r = self.flood(300, None, 303)
+        self.assertEqual((r.errors, r.replies, r.rx), ([], 4, (self.FLOOD_BYTES, 9, 0)))
+
+    def test_flood_must_not_run_a_command_nobody_sent(self):
+        self.assertTrue(any("沒有送過" in e for e in self.flood(300, None, 30).errors))
+
+    def test_flood_must_keep_the_order(self):
+        self.assertTrue(any("沒有送過" in e for e in self.flood(302, None, 301).errors))
+
+    def test_flood_without_losses_tests_nothing(self):
+        self.assertTrue(any("一個字都沒丟" in e for e in self.flood(300, 301, 302, 303, rx=(self.FLOOD_BYTES, 0, 0)).errors))
+
+    def test_flood_losing_commands_silently_fails(self):
+        self.assertTrue(any("GARBLED" in e for e in self.flood(300, 303).errors))
+
+
 class Exti(unittest.TestCase):
     """EXTI 事件：收下、略過、丟掉、處理。PC 端知道實際送了哪些邊緣，拿來對。"""
 
@@ -498,6 +606,21 @@ class Status(unittest.TestCase):
         # 兩個計時器各走各的，少算的那一段會一起從分子與分母消失，百分比看不出來
         short = self.report(2000, window=870000, work=130500, idle=739500)
         self.assertTrue(any("微秒" in e for e in self.run_(self.report(1000), short).errors))
+
+    def test_short_window_allows_a_whole_millisecond(self):
+        """stat 命令隨時可以來，兩次回報可能只差幾毫秒。時間戳記只到毫秒，本來就會差 1。"""
+        def short(us):
+            return [(1003, "STAT", us, 1, 8728, 8700), (1003, "TASK", "IDLE", 300, us)]
+        self.assertEqual(self.run_(self.report(1000), short(2100)).errors, [])
+        self.assertTrue(any("微秒" in e for e in self.run_(self.report(1000), short(1400)).errors))
+
+    def test_short_window_allows_the_reporting_task_to_miss_its_own_last_slice(self):
+        """核心在換 task 時才記帳，正在回報的 task 從醒來到讀計數的那一小段還沒記上。5 秒裡看不出來，2 ms 裡很明顯。"""
+        def short(idle):
+            return [(1002, "STAT", 2000, 1, 8728, 8700), (1002, "TASK", "IDLE", 300, idle)]
+        self.assertEqual(self.run_(self.report(1000), short(1700)).errors, [])
+        self.assertTrue(any("CPU" in e for e in self.run_(self.report(1000), short(1400)).errors))
+        self.assertTrue(any("CPU" in e for e in self.run_(self.report(1000), short(2600)).errors))
 
     def test_no_stack_left_fails(self):
         self.assertTrue(any("stack" in e for e in self.run_(self.report(1000), self.report(2000, margin=0)).errors))

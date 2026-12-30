@@ -72,6 +72,11 @@
 #define FAULT_TRIGGER FAULT_NONE
 #endif
 
+/* 1：fault 命令真的會讓 culprit 出事。正式版是 0，命令只會回答 OFF */
+#ifndef FAULT_COMMAND
+#define FAULT_COMMAND 0
+#endif
+
 /* 1：culprit 第一個建立，stack 旁邊就是核心的變數。0：最後才建立，旁邊是別的 task */
 #ifndef FAULT_TASK_FIRST
 #define FAULT_TASK_FIRST 1
@@ -80,6 +85,16 @@
 /* 0：不設 stack 護欄，只剩核心自己的檢查 */
 #ifndef STACK_GUARD
 #define STACK_GUARD 1
+#endif
+
+/* 收命令的 stream buffer 有幾 bytes。115200 一毫秒進來 11.5 個字，128 可以撐 11 ms 沒有人來拿 */
+#ifndef RX_BUF_BYTES
+#define RX_BUF_BYTES 128
+#endif
+
+/* 0：掉了字也不在 stream buffer 裡做記號 */
+#ifndef RX_MARK_GAP
+#define RX_MARK_GAP 1
 #endif
 
 /* 事件的緩衝區，要是 2 的次方。狀態回報一次約 300 bytes，加上別人的事件還有很多餘裕 */

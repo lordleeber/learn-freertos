@@ -1,4 +1,5 @@
 """capture_uart.py 的測試：逾時被殺掉時，已經收到的事件不能不見。"""
+import json
 import os
 import subprocess
 import sys
@@ -72,6 +73,88 @@ class Capture(unittest.TestCase):
             w.write(b"$1,500,BEAT,0*00\n")
             self.assertEqual(p.wait(5), 0)
         self.assertIn(b"BEAT", self.out.read_bytes())
+
+
+class Send(unittest.TestCase):
+    """--send：一邊收、一邊照規定的節奏送命令。測試自己扮演韌體。"""
+
+    COMMANDS = [["led 250\n", ["OK", "led", 250]], ["\n", None], ["x\n", ["UNKNOWN", "-", 0]], ["stat\n", ["OK", "stat", 0]]]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = Path(tmp.name)
+        self.rx, self.tx, self.out, self.json = d / "uart", d / "tx", d / "uart.log", d / "commands.json"
+        os.mkfifo(self.rx)
+        os.mkfifo(self.tx)
+        self.json.write_text(json.dumps(self.COMMANDS))
+
+    def start(self, *extra):
+        # 和 sim_test.sh 一樣用讀寫模式開，兩邊才不會互相等
+        self.tx_fd = os.open(self.tx, os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, self.tx_fd)
+        p = subprocess.Popen([sys.executable, SCRIPT, "--until-ms", "0", "--input", self.rx, "--out", self.out,
+                              "--send", self.json, "--to", self.tx, *extra], stderr=subprocess.DEVNULL)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        self.uart = os.fdopen(os.open(self.rx, os.O_RDWR), "wb", buffering=0)  # 對方沒起來時才不會卡在這裡
+        self.addCleanup(self.uart.close)
+        return p
+
+    def sent(self, want, seconds=5):
+        got, end = b"", time.monotonic() + seconds
+        while time.monotonic() < end and len(got) < len(want):
+            try:
+                got += os.read(self.tx_fd, 4096)
+            except BlockingIOError:
+                time.sleep(0.01)
+        self.assertEqual(got, want)
+
+    def nothing_sent(self):
+        time.sleep(0.15)
+        with self.assertRaises(BlockingIOError):
+            os.read(self.tx_fd, 1)
+
+    def test_waits_for_boot_then_keeps_to_the_window(self):
+        p = self.start("--window", "8")
+        self.nothing_sent()  # 韌體還沒開始收，送了會不見
+        self.uart.write(b"$0,0,BOOT,x,1,1*00\n")
+        self.sent(b"led 250\n")  # 8 bytes，剛好滿了
+        self.nothing_sent()
+        self.uart.write(b"$1,5,RSP,0,OK,led,250*00\n")
+        self.sent(b"\nx\nstat\n")  # 空行沒有回應，算在下一條命令裡。3 + 5 bytes 又剛好滿
+        self.uart.write(b"$2,6,RSP,1,UNKNOWN,-,0*00\n")
+        self.uart.write(b"$3,7,RSP,2,OK,stat,0*00\n$4,506,BEAT,0*00\n")
+        self.assertIsNone(p.poll())  # 最後一個回應之後還要再收 500 ms，才看得到命令造成的結果
+        self.uart.write(b"$5,507,BEAT,1*00\n")
+        self.assertEqual(p.wait(5), 0)
+
+    def test_window_zero_sends_everything_but_the_last_at_once(self):
+        p = self.start("--window", "0")
+        self.uart.write(b"$0,0,BOOT,x,1,1*00\n")
+        self.sent(b"led 250\n\nx\n")
+        self.nothing_sent()
+        self.sent(b"stat\n")  # 一陣子都沒有新的回應，才送最後一條
+        self.uart.write(b"$1,5,RSP,0,OK,stat,0*00\n$2,505,BEAT,0*00\n")
+        self.assertEqual(p.wait(5), 0)
+
+    def test_pace_waits_for_the_firmware_clock(self):
+        self.start("--pace-ms", "50")
+        self.uart.write(b"$0,0,BOOT,x,1,1*00\n")
+        self.nothing_sent()
+        self.uart.write(b"$1,50,LED,0,1*00\n")
+        self.sent(b"led 250\n")
+        self.uart.write(b"$2,51,RSP,0,OK,led,250*00\n$3,99,LED,0,0*00\n")
+        self.nothing_sent()  # 回應已經到了，但離上一次送還不到 50 ms
+        self.uart.write(b"$4,100,LED,0,1*00\n")
+        self.sent(b"\nx\n")
+
+    def test_no_answer_ends_the_capture_so_it_can_be_judged(self):
+        p = self.start("--window", "1", "--patience", "0.3")  # 一條命令就超過也要送得出去
+        self.uart.write(b"$0,0,BOOT,x,1,1*00\n")
+        self.sent(b"led 250\n")
+        self.assertEqual(p.wait(5), 0)
+        self.assertIn(b"BOOT", self.out.read_bytes())
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ int main(void)
     button_start();
     work_start();
     status_start();
+    command_start();
     if (!FAULT_TASK_FIRST) {
         fault_trigger_start();
     }

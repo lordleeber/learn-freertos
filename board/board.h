@@ -40,4 +40,10 @@ void board_uart_write(const char *data, size_t len);
 bool board_uart_ready(void);
 void board_uart_put(char c);
 
+/* 開始接收：每收到一個字就進一次 USART1_IRQHandler()。priority 的規定同 board_button_irq_init()。 */
+void board_uart_rx_init(uint32_t priority);
+/* 只在 USART1_IRQHandler() 裡呼叫。有收到字就放進 *c 並回傳 true。
+ * *overrun 變成 true 代表硬體自己漏了：上一個字還沒拿走，後面的字又到了，至少少了一個。 */
+bool board_uart_get(char *c, bool *overrun);
+
 #endif

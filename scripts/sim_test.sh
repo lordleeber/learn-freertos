@@ -11,6 +11,9 @@
 #   SIM_FIRST_MS  第一次按下在第幾毫秒，預設 500。0 代表開機前就按著
 #   SIM_BOUNCE    1：按鍵加上抖動與雜訊
 #   SIM_INJECT    1：每個邊緣都從外部送進 PA0，觸發真正的中斷（superloop 用輪詢，不需要）
+#   SIM_COMMANDS  commands.py 產生的 JSON：把裡面的命令送進 UART，全部收到回應之後才結束
+#   SIM_WINDOW    還沒收到回應的命令最多幾 bytes，預設 128；0 是不等，一次全部送出
+#   SIM_PACE_MS   每一條命令之間至少隔幾毫秒（模擬時間），預設 0
 #   SIM_TRACE     額外記進 qemu.log 的項目（QEMU -d 的名稱），例如 int 是每一次進中斷
 #   SIM_LIMIT_S   最多跑幾秒（真實時間），預設 60
 #   SIM_UNTIL_MS  跑到模擬時間的第幾毫秒，預設是最後一次按鍵之後 1 秒
@@ -67,23 +70,25 @@ presses=(--seed 1 --count "${SIM_PRESSES:-20}" --start "${SIM_FIRST_MS:-500}" --
 python3 "$ROOT/scripts/presses.py" "${presses[@]}"
 UNTIL=${SIM_UNTIL_MS:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[-1][1] + 1000)' "$OUT/presses.json")}
 rm -f "$OUT/uart.log" "$OUT/qemu.log"
-mkfifo "$RUN/uart"
-control=()
+mkfifo "$RUN/uart" "$RUN/tx"
+control=() send=()
+[[ -z ${SIM_COMMANDS:-} ]] || send=(--send "$SIM_COMMANDS" --to "$RUN/tx" --window "${SIM_WINDOW:-128}" --pace-ms "${SIM_PACE_MS:-0}")
 # -S：先停在開機的那一刻，等 inject_edges.py 接上才開始跑
 [[ ${SIM_INJECT:-0} == 0 ]] ||
     control=(-S -gdb "unix:$RUN/gdb,server=on,wait=off" -qtest "unix:$RUN/qtest,server=on,wait=off" -qtest-log /dev/null)
 
 # -icount：時間由執行的指令數換算，每次結果相同；sleep=off：閒置時直接跳到下一個中斷
+# 輸入用 <> 開（可讀也可寫），沒有人要送命令時才不會停在這裡等，也不會收到「輸入結束」
 # 外面包一層 timeout，就算這支腳本被 SIGKILL，QEMU 也會自己結束
 setsid timeout -k 2 "$((LIMIT + 5))" "$QEMU" \
     -M olimex-stm32-h405 -kernel "$FIRMWARE" -device loader,file="$RUN/presses.hex" \
     -icount shift=3,align=off,sleep=off \
     -display none -monitor none -serial stdio \
     -d "unimp,guest_errors${SIM_TRACE:+,$SIM_TRACE}" -D "$OUT/qemu.log" "${control[@]}" \
-    </dev/null >"$RUN/uart" 2>"$OUT/qemu.stderr" &
+    <>"$RUN/tx" >"$RUN/uart" 2>"$OUT/qemu.stderr" &
 pids+=($!)
 setsid timeout -k 2 "$LIMIT" python3 "$ROOT/scripts/capture_uart.py" \
-    --until-ms "$UNTIL" --input "$RUN/uart" --out "$OUT/uart.log" &
+    --until-ms "$UNTIL" --input "$RUN/uart" --out "$OUT/uart.log" "${send[@]}" &
 capture=$!
 pids+=("$capture")
 if ((${#control[@]})); then

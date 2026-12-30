@@ -16,6 +16,10 @@ void event_emit(const char *evt, const uint32_t *args, size_t n);
 void event_task(const char *name, uint32_t stack_left, uint32_t cpu_us);
 /* 優先權反轉的實驗：哪個 task 做到哪一步、當時的優先權。 */
 void event_step(const char *task, const char *stage, uint32_t priority);
+/* 第 n 條命令的回應。 */
+void event_reply(uint32_t n, const char *result, const char *command, uint32_t value);
+/* 只有一段文字的事件。 */
+void event_text(const char *evt, const char *text);
 
 /* 以下給停機用，關掉中斷之後才能呼叫。先送 event_fault()，再送那一種的細節。
  * 還在排隊的事件會先送完，才輪到 FAULT；FAULT 一定自成一行。 */
@@ -36,8 +40,10 @@ void event_write(const char *line, size_t len);
 /* 要停機了：把還在排隊的送完，之後 event_write() 改成直接送出。關掉中斷之後才能呼叫。 */
 void event_halt(void);
 
-/* 建立 log task。只有 event_out_task.c 有。 */
+/* 建立 log task。只有 event_out_task.c 有，下面那個也是。 */
 void log_start(void);
+/* 等到緩衝區至少空出四分之三。一次要送好幾行、但晚一點沒關係的 task 用；要準時的 task 不能用。 */
+void log_wait_room(void);
 /* 故意把緩衝區的記錄寫壞，只有 FAULT_TRIGGER 是 FAULT_LOG_BROKEN 時才編進來。 */
 void log_break(void);
 

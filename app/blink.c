@@ -46,16 +46,24 @@ static void blink_task(void *arg)
     }
 }
 
-void blink_next_rate(void)
+void blink_set_rate(uint32_t half_ms)
 {
     struct blinker *b = &s_leds[0];
-    uint32_t half = b->half_ms == 200u ? 100u : 200u;
 
-    /* half_ms 只有這裡會寫，32 位元一次寫完，LED task 不會讀到一半新一半舊。
+    /* 32 位元一次寫完，LED task 不會讀到一半新一半舊。
      * 上鎖是為了讓「改掉」和「送出 RATE」之間沒有人插進來，紀錄的順序才等於實際發生的順序 */
     event_lock();
-    b->half_ms = half;
-    event_emit("RATE", (const uint32_t[]){(uint32_t)b->led, half}, 2);
+    if (b->half_ms != half_ms) {
+        b->half_ms = half_ms;
+        event_emit("RATE", (const uint32_t[]){(uint32_t)b->led, half_ms}, 2);
+    }
+    event_unlock();
+}
+
+void blink_next_rate(void)
+{
+    event_lock(); /* 看一眼和改掉之間，command task 不能插進來。這個鎖可以巢狀 */
+    blink_set_rate(s_leds[0].half_ms == 200u ? 100u : 200u);
     event_unlock();
 }
 
