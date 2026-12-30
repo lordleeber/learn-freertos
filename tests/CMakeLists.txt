@@ -32,3 +32,6 @@ foreach(name link_limit lifecycle repeatable heartbeat inversion uart_blocking r
     add_test(NAME sh_${name} COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/sh/test_${name}.sh")
     set_tests_properties(sh_${name} PROPERTIES TIMEOUT 180)
 endforeach()
+# 這幾項自己就會同時跑好幾個模擬，不要再和別人疊在一起，否則會慢到逾時
+set_tests_properties(sh_led_tasks sh_button sh_faults sh_inversion PROPERTIES PROCESSORS 3)
+set_tests_properties(sh_uart_blocking PROPERTIES PROCESSORS 2)

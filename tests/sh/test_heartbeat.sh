@@ -8,5 +8,5 @@ again=$!
 "$ROOT/scripts/rtos_test.sh" "$WORK/a" | tee "$WORK/report"
 grep -q '^心跳 1\(19\|20\|21\) 筆' "$WORK/report" || fail "心跳不是 120 ±1 筆"
 wait "$again" || { cat "$WORK/report_b" >&2; fail "第二次沒有通過"; }
-cmp "$WORK/a/uart.log" "$WORK/b/uart.log" || fail "兩次的 UART 輸出不同"
+diff "$WORK/a/uart.log" "$WORK/b/uart.log" >"$WORK/diff" || { head -n 20 "$WORK/diff" >&2; fail "兩次的 UART 輸出不同"; }
 echo "兩次的 UART 輸出相同（$(wc -l <"$WORK/a/uart.log") 行）"

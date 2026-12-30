@@ -8,7 +8,7 @@ set -euo pipefail
 
 run() { # <名稱> <SHARE_USE_MUTEX> <MID_SCALE> <yes|no>
     build_variant "$1" inversion "-DEXTRA_DEFINES=SHARE_USE_MUTEX=$2;MID_SCALE=$3"
-    SIM_FIRMWARE=$WORK/$1/inversion.bin SIM_UNTIL_MS=10000 SIM_LIMIT_S=30 \
+    SIM_FIRMWARE=$WORK/$1/inversion.bin SIM_UNTIL_MS=10000 SIM_LIMIT_S=90 \
         "$ROOT/scripts/sim_test.sh" "$WORK/$1.sim" --inversion "$4" --min-rounds 48 >"$WORK/$1.out" 2>&1 ||
         { cat "$WORK/$1.out" >&2; fail "$1：不通過"; }
 }

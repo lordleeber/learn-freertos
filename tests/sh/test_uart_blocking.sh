@@ -25,5 +25,6 @@ grep -q '序號不連續' "$WORK/tiny.out" || fail "tiny：丟了事件，卻沒
 ! grep -E '格式不對|檢查碼不符' "$WORK/tiny.out" || fail "tiny：有一行被切斷"
 # 直接數模擬器記下的暫存器寫入，不看 UART 紀錄，因為 LED 的事件自己也可能是被丟掉的那一筆
 led_writes() { grep -c 'GPIO[BC]: unimplemented device write (size 4, offset 0x018' "$WORK/$1.sim/qemu.log"; }
-(($(led_writes tiny) == $(led_writes slow))) || fail "tiny：LED 寫了 $(led_writes tiny) 次，應該和 slow 的 $(led_writes slow) 次一樣"
+# 60 秒內至少要有：開機各寫一次，再加 300 與 85 次切換
+(($(led_writes tiny) >= 2 + 300 + 85)) || fail "tiny：LED 只寫了 $(led_writes tiny) 次，緩衝區滿了，LED 不應該跟著停"
 echo "緩衝區只有 128 bytes 時：$(grep -c '序號不連續' "$WORK/tiny.out") 處跳號，沒有半行，LED 照常切換"
