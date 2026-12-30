@@ -51,7 +51,7 @@ for name in clean bounce again; do
 done
 cmp "$WORK/clean.sim/presses.json" <(python3 "$ROOT/scripts/presses.py" --seed 1 --count 100 --json /dev/stdout --hex /dev/null) ||
     fail "clean 的時間表和裸機基線不同"
-cmp "$WORK/bounce.sim/uart.log" "$WORK/again.sim/uart.log" || fail "兩次的 UART 輸出不同"
+same_uart "$WORK/bounce.sim/uart.log" "$WORK/again.sim/uart.log"
 check nocheck 1
 grep -q '^不通過：.*實際送出的是' "$WORK/nocheck.out" || { cat "$WORK/nocheck.out" >&2; fail "nocheck 失敗了，但不是因為多算邊緣"; }
 check prio4 0
