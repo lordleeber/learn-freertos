@@ -8,7 +8,7 @@
 scripts/setup.sh       # 第一次，或換了釘住的版本之後
 scripts/test_all.sh    # 編 host、qemu、blackpill，跑全部 [PC] 測試；送 PR 前一定要過
 scripts/sim_test.sh    # 只跑裸機基線，紀錄在 build/sim/
-scripts/rtos_test.sh   # 只跑 FreeRTOS 心跳，紀錄在 build/sim-rtos/
+scripts/rtos_test.sh   # 只跑 FreeRTOS 韌體，紀錄在 build/sim-rtos/
 scripts/build_book.py  # 改了 docs/_src/ 之後重建教學頁；--check 只核對
 ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 ```
@@ -22,7 +22,8 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - `superloop` 是裸機對照組，只修到編得過，不加功能；新功能加在 `rtos`。
 - `config/FreeRTOSConfig.h` 是唯一的核心設定。負向測試用 `RTOS_CONFIG_DIR` 換掉它，不在裡面加測試用的開關。
 - stack 大小一律寫 `STACK_BYTES(byte 數)`，`tests/py/test_stack_units.py` 會檢查。
-- `event_emit()` 不能重入，同一時間只能有一個 task 送事件。
+- `event_emit()` 可以從任何 task 呼叫，不能在中斷裡呼叫。
+- task 的優先權集中在 `app/app_tasks.h`；對照組的開關集中在 `app/experiment.h`，預設值就是主程式，測試用 `EXTRA_DEFINES` 一次改一個。
 - 改 UART 格式時，先改 `docs/protocol.md` 和測試，再改 `app/proto.c` 與 `scripts/check_log.py`。
 - 測試先寫，而且要看它紅過一次。
 - `docs/baseline.md` 只能往後加，不改舊數字。

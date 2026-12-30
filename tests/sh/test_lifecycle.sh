@@ -38,3 +38,14 @@ os.execv(sys.argv[1], sys.argv[1:])' "$ROOT/scripts/sim_test.sh" "$WORK/out" >"$
     [[ $sig == INT ]] && want=130 || want=143
     expect "SIG$sig" "$want" "$code"
 done
+
+# 測試腳本自己在背景跑模擬、又中途失敗時，lib.sh 要把背景的模擬收乾淨才結束
+cat >"$WORK/failing_test.sh" <<'S'
+. "$1/tests/sh/lib.sh"
+SIM_UNTIL_MS=999999999 "$ROOT/scripts/sim_test.sh" "$WORK/bg" &
+for _ in {1..100}; do pgrep -f -- "qemu-system-arm.*$TMPDIR/" >/dev/null && break; sleep 0.1; done
+fail "故意失敗"
+S
+code=0
+bash "$WORK/failing_test.sh" "$ROOT" >"$WORK/log" 2>&1 || code=$?
+expect 測試中途失敗 1 "$code"

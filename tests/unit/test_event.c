@@ -8,6 +8,8 @@
 
 static char s_out[1024];
 static size_t s_len;
+static int s_locked;   /* 現在鎖了幾層 */
+static int s_unlocked_reads; /* 沒上鎖就讀時間或送字的次數 */
 static bool s_assert_mid_line; /* 下一次送事件送到第 5 個字元時，模擬中斷裡發生 assert */
 
 const char *board_name(void)
@@ -20,13 +22,25 @@ uint32_t board_hclk_hz(void)
     return 1000;
 }
 
+void event_lock(void)
+{
+    s_locked++;
+}
+
+void event_unlock(void)
+{
+    s_locked--;
+}
+
 uint32_t board_millis(void)
 {
+    s_unlocked_reads += s_locked == 0;
     return 7;
 }
 
 void board_uart_write(const char *data, size_t len)
 {
+    s_unlocked_reads += s_locked == 0;
     for (size_t i = 0; i < len; i++) {
         if (s_assert_mid_line && i == 5u) {
             s_assert_mid_line = false;
@@ -43,6 +57,8 @@ void setUp(void)
     s_len = 0;
     s_out[0] = '\0';
     s_assert_mid_line = false;
+    s_locked = 0;
+    s_unlocked_reads = 0;
 }
 
 void tearDown(void)
@@ -65,6 +81,23 @@ static void test_sequence_increases_by_one(void)
     second = strchr(s_out, '\n') + 1;
     TEST_ASSERT_EQUAL_UINT(first_seq(s_out) + 1u, first_seq(second));
     TEST_ASSERT_NOT_NULL(strstr(second, ",7,BEAT,3*"));
+}
+
+/* 序號、時間、送出要在同一次上鎖裡完成，否則兩個 task 會拿到同一個序號，或是兩行混在一起 */
+static void test_emit_holds_the_lock_from_numbering_to_sending(void)
+{
+    const uint32_t n = 3;
+
+    event_emit("BEAT", &n, 1);
+    TEST_ASSERT_EQUAL_INT(0, s_unlocked_reads);
+    TEST_ASSERT_EQUAL_INT(0, s_locked);
+}
+
+/* assert 可能就是在別人拿著鎖的時候發生的，它去等鎖會永遠等不到 */
+static void test_assert_does_not_take_the_lock(void)
+{
+    event_assert("port.c", 1);
+    TEST_ASSERT_GREATER_THAN_INT(0, s_unlocked_reads);
 }
 
 static void test_event_too_long_leaves_a_gap_and_no_half_line(void)
@@ -112,6 +145,8 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_sequence_increases_by_one);
+    RUN_TEST(test_emit_holds_the_lock_from_numbering_to_sending);
+    RUN_TEST(test_assert_does_not_take_the_lock);
     RUN_TEST(test_event_too_long_leaves_a_gap_and_no_half_line);
     RUN_TEST(test_assert_line);
     RUN_TEST(test_assert_in_the_middle_of_a_line_starts_a_new_line);

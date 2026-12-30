@@ -4,7 +4,7 @@
 
 - 規劃方法：[`project-bootstrap`](https://github.com/poyilee1030/mySkills/blob/main/project-bootstrap/SKILL.md)。step-1 合併之後，每一步用 [`step-execution`](https://github.com/poyilee1030/mySkills/blob/main/step-execution/SKILL.md) 執行。
 - 本文版本與相容性的查證日期：**2026-12-30**，來源編號 `[n]` 對應文末「查證來源」。
-- **目前進度：Step 1、Step 3 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
+- **目前進度：Step 1、Step 3、Step 4 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
 - 2026-12-30 改版：主板由 STM32F103C8T6 換成 Black Pill，模擬器由 Renode 換成 QEMU，並多了一步「上板總驗」（Step 9），理由見第 7 節 D6～D8。
 
 ## 1. 專案目標
@@ -295,15 +295,20 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 **目標**：把裸機主迴圈拆成獨立的 task，彼此的時間互不影響。
 
-- [ ] 兩個 LED task，用 `xTaskDelayUntil` 維持固定週期，半週期沿用 200 ms 與 700 ms
-- [ ] 把 Step 1 那段 50 ms 的阻塞工作放進另一個低優先權 task
-- [ ] 對照組：同一個 LED 改用 `vTaskDelay`，量週期漂移
-- [ ] 對照組：把阻塞工作的優先權調到最高，量 LED 受到的影響
+- [x] 兩個 LED task，用 `xTaskDelayUntil` 維持固定週期，半週期沿用 200 ms 與 700 ms
+- [x] 把 Step 1 那段 50 ms 的阻塞工作放進另一個低優先權 task
+- [x] 對照組：同一個 LED 改用 `vTaskDelay`，量週期漂移
+- [x] 對照組：把阻塞工作的優先權調到最高，量 LED 受到的影響
 
 **驗收**
 
 - [PC] 由 QEMU 的暫存器寫入紀錄判定：兩個 LED 的切換次數符合週期，且阻塞工作開或關，次數都不變。
 - [PC] 兩個對照組的差異都要出現在紀錄裡，並能說明每一項差異來自哪個改動。
+
+**現況**：以上 [PC] 驗收在雲端的 QEMU 通過，數字在 [`docs/baseline.md`](docs/baseline.md)，教學頁是 [`docs/step04.html`](docs/step04.html)。和原訂不同的地方：
+
+- `vTaskDelay` 的對照組在 QEMU 上原本**看不出漂移**：模擬的 UART 不花時間，task 每圈都在同一個 tick 內做完。所以兩組都讓 LED 0 每圈多花 2 ms（約等於板子送一行 UART），只差在等待的方式。沒加那 2 ms 的結果也一併留下。
+- 多個 task 開始同時送事件，所以多做了送出時的保護（D11），並用一支測試韌體 `emit_race` 證明沒有保護時真的會壞。
 
 ### Step 5：按鍵事件走 EXTI → queue → task
 
@@ -377,7 +382,7 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 **驗收**
 
 - [板] Step 3：心跳 10 分鐘不中斷，序號連續。
-- [板] Step 4：TIM2 擷取 PB0，連續 500 個半週期都在 200 ms ±1% 內。
+- [板] Step 4：TIM2 擷取 PB0（LED 1），連續 500 個半週期都在 700 ms ±1% 內。
 - [板] Step 5：TIM3 送 1,000 個有效脈波，PC 端收到 1,000 筆，遺失 0；與 Step 2 的裸機遺失率並列。
 - [板] Step 5：「按鍵邊緣到事件進入處理 task」的最大時間（不含去彈跳）小於 Step 2 裸機的最大值；門檻實測後回填。
 - [板] Step 6：四種故障都辨識正確；連跑 10 分鐘，CPU 使用率總和 100% ±1%。
@@ -503,6 +508,8 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - **D9 編兩個韌體，不在執行時判斷板子。** 執行時判斷可以讓兩邊跑同一個檔案，但會把模擬器專用的程式帶進實機韌體。改成編譯時二選一，並把差異限制在兩個目錄裡。
 
 - **D10 裸機韌體 `superloop` 留著，和 FreeRTOS 韌體 `rtos` 並存。** Step 2 的實機基線要用裸機版，Step 5 也要拿它對照。代價是每次多編一個韌體，而且毫秒時基要有兩份實作，因為 SysTick 只有一個，FreeRTOS 韌體要讓給核心。
+
+- **D11 多個 task 共用 UART：送一行的期間暫停排程器。** 不關中斷，因為板子送一行約 2 ms，會漏掉 SysTick；也還不用 mutex，那是 Step 7 的主題。代價是要切換 LED 時，得先等別人送完手上那一行；兩個 LED 同時到期時，後做的還要多等先做的那一行。照 115200 計算，板子上最多可能晚約 4 ms，超過 Step 9 的容差。Step 7 改成由單一 task 送之後，這個等待會消失，所以 Step 9 要用 Step 7 之後的韌體量。
 
 ### 後備方案
 

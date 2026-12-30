@@ -31,11 +31,13 @@ void event_emit(const char *evt, const uint32_t *args, size_t n)
     char buf[PROTO_LINE_MAX + 1u];
     proto_msg m;
 
+    event_lock();
     proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), evt);
     for (size_t i = 0; i < n; i++) {
         proto_u32(&m, args[i]);
     }
     send(&m);
+    event_unlock();
 }
 
 void event_boot(void)
