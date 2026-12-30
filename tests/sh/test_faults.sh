@@ -7,6 +7,7 @@
 #   cpu         讀一個不存在的位址
 #   assert      configASSERT 不成立
 #   low_stack   stack 只剩幾十 bytes 時 assert：剩下的空間不夠，也要把話說完
+#   log_broken  一行送到一半時，事件的緩衝區也壞了：前面的事件救不回來，FAULT 還是要自成一行
 #   cpu_main    排程器啟動之前 main() 就出事：不能說成 stack 溢位，也不能怪罪還沒開始的 task
 #   isr         中斷裡發生 assert：要說是哪個中斷，不能怪罪剛好被打斷的 task
 # 對照組（拿掉護欄）：
@@ -35,6 +36,7 @@ run heap 'FAULT_TRIGGER=FAULT_HEAP' --expect-fault HEAP:culprit &
 run cpu 'FAULT_TRIGGER=FAULT_CPU' --expect-fault CPU:culprit &
 run cpu_main 'FAULT_TRIGGER=FAULT_CPU_MAIN' --expect-fault CPU:main &
 wait
+run log_broken 'FAULT_TRIGGER=FAULT_LOG_BROKEN;UART_CHAR_US=87' --expect-fault ASSERT:culprit &
 run low_stack 'FAULT_TRIGGER=FAULT_LOW_STACK' --expect-fault ASSERT:culprit &
 run assert 'FAULT_TRIGGER=FAULT_ASSERT' --expect-fault ASSERT:culprit &
 run isr 'FAULT_TRIGGER=FAULT_ISR;BUTTON_IRQ_PRIO=4;BUTTON_IRQ_CHECK_PENDING=0' --expect-fault ASSERT:isr22 &
@@ -47,6 +49,13 @@ for name in stack stack_skip heap cpu assert low_stack cpu_main isr stack_hook; 
     expect_code "$name" 0
     echo "$name：$(grep -o 'FAULT,[^*]*' "$WORK/$name.sim/uart.log")"
 done
+# 送到一半的那一行壞掉，所以判定不會通過，但 FAULT 要完整
+expect_code log_broken 1
+grep -q '格式不對' "$WORK/log_broken.out" || fail "log_broken：沒有打斷任何一行，等於沒測到"
+grep -Eq '^\$[0-9]+,[0-9]+,FAULT,ASSERT,culprit\*[0-9A-F]{2}$' "$WORK/log_broken.sim/uart.log" ||
+    { tail -n 4 "$WORK/log_broken.sim/uart.log" >&2; fail "log_broken：FAULT 沒有自成一行"; }
+echo "log_broken：$(grep -o 'FAULT,[^*]*' "$WORK/log_broken.sim/uart.log")，緩衝區壞了也說得出來"
+
 # 沒有護欄時要真的「說不出是誰」，而不是編不過或沒跑起來。
 # 溢位弄壞了什麼，要看記憶體怎麼排，所以下場每次改版都可能不同：安靜地停住（2）、很晚才在別的地方出事，
 # 或送出亂七八糟的內容（1）。共同點是報不出 STACK,culprit

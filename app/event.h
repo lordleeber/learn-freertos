@@ -18,7 +18,7 @@ void event_task(const char *name, uint32_t stack_left, uint32_t cpu_us);
 void event_step(const char *task, const char *stage, uint32_t priority);
 
 /* 以下給停機用，關掉中斷之後才能呼叫。先送 event_fault()，再送那一種的細節。
- * 前一行若送到一半，會先補一個換行。 */
+ * 還在排隊的事件會先送完，才輪到 FAULT；FAULT 一定自成一行。 */
 void event_fault(const char *kind, const char *task);
 void event_assert(const char *file, uint32_t line);
 void event_regs(uint32_t pc, uint32_t lr, uint32_t cfsr, uint32_t hfsr, uint32_t address);
@@ -38,5 +38,7 @@ void event_halt(void);
 
 /* 建立 log task。只有 event_out_task.c 有。 */
 void log_start(void);
+/* 故意把緩衝區的記錄寫壞，只有 FAULT_TRIGGER 是 FAULT_LOG_BROKEN 時才編進來。 */
+void log_break(void);
 
 #endif

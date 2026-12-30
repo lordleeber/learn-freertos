@@ -61,6 +61,7 @@
 #define FAULT_ISR        6 /* 觸發按鍵中斷。要搭配 BUTTON_IRQ_PRIO=4 才會在中斷裡 assert */
 #define FAULT_LOW_STACK  7 /* stack 只剩幾十 bytes 時 assert 不成立 */
 #define FAULT_CPU_MAIN   8 /* 排程器還沒啟動，main() 就執行到不存在的指令 */
+#define FAULT_LOG_BROKEN 9 /* 一行送到一半時，事件的緩衝區被寫壞，接著 assert 不成立 */
 #ifndef FAULT_TRIGGER
 #define FAULT_TRIGGER FAULT_NONE
 #endif

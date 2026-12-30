@@ -5,12 +5,13 @@
 #include "unity.h"
 
 static char s_buf[16];
-static struct ring s_ring;
+static struct ring_pos s_pos;
+static const struct ring s_ring = {.buf = s_buf, .size = sizeof s_buf, .pos = &s_pos};
 
 void setUp(void)
 {
     memset(s_buf, '#', sizeof s_buf);
-    s_ring = (struct ring){.buf = s_buf, .size = sizeof s_buf};
+    s_pos = (struct ring_pos){0, 0};
 }
 
 void tearDown(void)
@@ -63,7 +64,7 @@ static void test_a_line_that_does_not_fit_is_not_cut(void)
 /* 兩個計數一直往上加，超過 32 位元歸零之後也不能錯 */
 static void test_counters_may_overflow(void)
 {
-    s_ring.head = s_ring.tail = 0xFFFFFFFBu;
+    s_pos.head = s_pos.tail = 0xFFFFFFFBu;
     TEST_ASSERT_TRUE(ring_put(&s_ring, "0123456789", 10));
     TEST_ASSERT_EQUAL_size_t(10, ring_used(&s_ring));
     TEST_ASSERT_EQUAL_STRING("0123456789", drain());
@@ -73,7 +74,7 @@ static void test_counters_may_overflow(void)
 static void test_corruption_is_noticed(void)
 {
     TEST_ASSERT_TRUE(ring_sane(&s_ring));
-    s_ring.head = 17;
+    s_pos.head = 17;
     TEST_ASSERT_FALSE(ring_sane(&s_ring));
 }
 

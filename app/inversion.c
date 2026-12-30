@@ -12,16 +12,17 @@
 #include "semphr.h"
 #include "task.h"
 
+#include "app_tasks.h"
 #include "board.h"
 #include "event.h"
 #include "experiment.h"
 
 #define PERIOD_MS 200u
-/* 都比 log task 急，送 UART 不會影響實驗 */
-#define PRIO_LOW  2u
-#define PRIO_MID  3u
-#define PRIO_HIGH 4u
-_Static_assert(PRIO_LOW > PRIO_LOG && PRIO_HIGH < configMAX_PRIORITIES, "見上面的說明");
+#define LOW_MS    10u
+#define MID_MS    (20u * (MID_SCALE))
+#define HIGH_MS   1u
+/* 每一輪要留一點空檔給 log task，否則紀錄送不出來 */
+_Static_assert(LOW_MS + MID_MS + HIGH_MS <= PERIOD_MS - 20u, "MID_SCALE 太大，一輪做不完");
 
 struct job {
     const char *name;
@@ -32,9 +33,9 @@ struct job {
 };
 
 static const struct job s_jobs[] = {
-    {"low", 0, 10, PRIO_LOW, true},
-    {"mid", 4, 20u * MID_SCALE, PRIO_MID, false},
-    {"high", 2, 1, PRIO_HIGH, true},
+    {"low", 0, LOW_MS, PRIO_INV_LOW, true},
+    {"mid", 4, MID_MS, PRIO_INV_MID, false},
+    {"high", 2, HIGH_MS, PRIO_INV_HIGH, true},
 };
 
 static SemaphoreHandle_t s_share;

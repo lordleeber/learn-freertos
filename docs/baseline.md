@@ -271,7 +271,7 @@ heap 最少剩過 7,456 bytes。`superloop` 的 UART 輸出和前面各步逐字
 ## Step 7：優先權反轉與 log task（QEMU）
 
 - 日期：2026-12-30
-- 韌體：commit `c0769972`，`qemu` 版，GCC 15.2.1、`-O2`，核心 V11.3.4
+- 韌體：commit `@@`，`qemu` 版，GCC 15.2.1、`-O2`，核心 V11.3.4
 - 環境：和 Step 1 相同
 - 重跑方法：反轉 `tests/sh/test_inversion.sh`；UART 變慢 `tests/sh/test_uart_blocking.sh`
 
@@ -298,11 +298,11 @@ UART 每個字補上 87 µs（板子 115200 的速度）之後，跑 60 秒：
 
 | 韌體大小 | flash | SRAM |
 |---|---|---|
-| `qemu` 的 `rtos` | 14,636 bytes | 20,468 bytes |
-| `blackpill` 的 `rtos`（只編譯，沒有執行） | 14,572 bytes | 20,468 bytes |
-| `qemu` 的 `inversion` | 12,108 bytes | 19,876 bytes |
+| `qemu` 的 `rtos` | 14,676 bytes | 20,460 bytes |
+| `blackpill` 的 `rtos`（只編譯，沒有執行） | 14,612 bytes | 20,460 bytes |
+| `qemu` 的 `inversion` | 12,148 bytes | 19,868 bytes |
 
-SRAM 多了 1,040 bytes，幾乎都是緩衝區。heap 最少剩過 6,160 bytes，比 Step 6 少 1,296 bytes，是 log task 的 stack、它的 semaphore，以及打開 mutex 之後每個 task 多出的欄位。
+SRAM 多了 1,032 bytes，幾乎都是緩衝區。heap 最少剩過 6,160 bytes，比 Step 6 少 1,296 bytes，是 log task 的 stack、它的 semaphore，以及打開 mutex 之後每個 task 多出的欄位。
 
 **對照方法與容差**
 
@@ -313,5 +313,6 @@ SRAM 多了 1,040 bytes，幾乎都是緩衝區。heap 最少剩過 6,160 bytes�
 
 - `xTaskDelayUntil()` 的第二個時間不能填未來的時刻。原本想讓 task 錯開幾毫秒，直接把起點填成 2 和 4，結果核心以為計數歸零過，每次都不等，task 空轉，什麼都送不出來。改成先用它等一次，再進入固定週期。
 - 會算「要忙多久」的 task，不能看時鐘。被別人插隊時時鐘照走，mid 插隊的影響就被吃掉了。改成問核心「我自己用了多少 CPU」。
-- `emit_race` 原本靠 UART 送到一半被打斷來製造衝突。改成緩衝區之後，log task 每次都搶在前面把字送完，拿掉保護也測不出錯。調整三個 task 的優先權之後，對照組才又壞掉（14 處錯誤）。
+- `emit_race` 原本靠 UART 送到一半被打斷來製造衝突。改成緩衝區之後，log task 每次都搶在前面把字送完，拿掉保護也測不出錯。調整三個 task 的優先權之後，對照組才又壞掉（43 處錯誤）。
 - 拿掉 stack 護欄的對照組，下場又變了：這次是 `ASSERT`，連 task 名稱都是亂的。溢位會弄壞什麼，要看記憶體怎麼排，所以判定改成只要求「報不出正確的人」。
+- 改用緩衝區時，拿掉了「出事前先補換行」。自審時指出：緩衝區自己被寫壞、又剛好送到一半時，`FAULT` 會接在半行後面，PC 端整行都讀不到。加了一個故意寫壞緩衝區的測試，先看到它壞，再補回來。緩衝區的位址與大小也改放 flash，RAM 被寫壞時不會指到別的地方。

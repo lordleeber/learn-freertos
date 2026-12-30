@@ -16,7 +16,9 @@
 #include "stm32f4xx.h"
 
 static char s_buf[LOG_BUF_BYTES];
-static struct ring s_ring = {.buf = s_buf, .size = sizeof s_buf};
+static struct ring_pos s_pos;
+static const struct ring s_ring = {.buf = s_buf, .size = sizeof s_buf, .pos = &s_pos};
+static char s_last = '\n'; /* 最後送出的一個字，停機時用它判斷是不是剛好停在一行的中間 */
 static SemaphoreHandle_t s_wake; /* 有新的一行。當成通知用，不是當成鎖 */
 static bool s_halted;
 
@@ -56,9 +58,11 @@ void event_halt(void)
     s_halted = true;
     /* 不靠核心，也不靠 log task。緩衝區自己被寫壞的話就放棄它，至少把 FAULT 送出去 */
     while (ring_sane(&s_ring) && ring_used(&s_ring) > 0u) {
-        const char c = ring_pop(&s_ring);
-
-        board_uart_write(&c, 1);
+        s_last = ring_pop(&s_ring);
+        board_uart_write(&s_last, 1);
+    }
+    if (s_last != '\n') { /* 只有緩衝區壞掉時才會這樣。先換行，FAULT 才不會接在別人的半行後面 */
+        board_uart_write("\n", 1);
     }
 }
 
@@ -73,7 +77,8 @@ static void log_task(void *arg)
             /* 「拿走」和「送出」要一起做完，否則剛好在中間出事停機，那個字就會不見。
              * 用 __disable_irq() 是因為優先權 0～4 的中斷也可能出事，核心的 critical section 擋不住 */
             __disable_irq();
-            board_uart_put(ring_pop(&s_ring));
+            s_last = ring_pop(&s_ring);
+            board_uart_put(s_last);
             __enable_irq();
         }
         (void)xSemaphoreTake(s_wake, portMAX_DELAY);
@@ -89,3 +94,10 @@ void log_start(void)
     ok = xTaskCreate(log_task, "log", STACK_BYTES(1024), NULL, PRIO_LOG, NULL);
     configASSERT(ok == pdPASS);
 }
+
+#if FAULT_TRIGGER == FAULT_LOG_BROKEN
+void log_break(void)
+{
+    s_pos.head += 100000u;
+}
+#endif

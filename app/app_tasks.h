@@ -16,6 +16,11 @@
 #define PRIO_BLINK  3 /* 兩個 LED */
 #define PRIO_TIMER  4 /* 核心的 timer task，要高於 PRIO_BUTTON，原因見 app/button.c */
 
+/* 韌體 inversion 的三個 task，和上面的不會同時出現。都比 PRIO_LOG 急，送 UART 才不會影響實驗 */
+#define PRIO_INV_LOW  2
+#define PRIO_INV_MID  3
+#define PRIO_INV_HIGH 4
+
 void heartbeat_start(void); /* 每 500 ms 送一筆 BEAT */
 void blink_start(void);     /* LED 0 每 200 ms、LED 1 每 700 ms 切換一次 */
 void button_start(void);    /* 按鍵中斷、去彈跳，每次按下換一次 LED 0 的頻率 */
