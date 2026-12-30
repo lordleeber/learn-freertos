@@ -111,7 +111,7 @@
 <p>「夠不夠」用的是這一步量到的數字：<code>work</code> 這個 task 在 ESP32-C3 上用掉了 416 bytes。我們的程式不會踩到，因為從第 3 步起就一律寫 <code>STACK_BYTES(1024)</code>，由它換算成各自的單位：</p>
 @@CODE app/stack_bytes.h | #define STACK_BYTES(n) | sizeof(char | 除以 sizeof(StackType_t)：STM32 是 4，ESP32-C3 是 1 | sizeof(StackType_t)@@
 <h3>編不過的差異，放在一個地方轉接</h3>
-<p>第 5 步學過的 critical section，在 ESP-IDF 的寫法不同：</p>
+<p>第 3 步說過，核心有一段「不准被打擾的區間」，叫 critical section。我們自己也用它來一次讀完好幾個計數。在 ESP-IDF，它的寫法不同：</p>
 @@CODE board/esp32c3/compat/task.h | /* ESP-IDF 的核心也要能跑在雙核心 | #define taskEXIT_CRITICAL() | 為什麼 ESP-IDF 要多一個參數 | #define taskENTER_CRITICAL() ; #define taskEXIT_CRITICAL()@@
 <p>關中斷只能讓<strong>自己這顆核心</strong>不被打斷。如果晶片有兩顆核心，另一顆照樣可以同時改同一個變數，所以還要一個兩邊都看得到的鎖，叫 <strong>spinlock</strong>：拿不到的人就原地一直試。ESP32-C3 只有一顆核心，不需要它。第 16b 步會用雙核心的晶片重現這個問題。</p>
 
