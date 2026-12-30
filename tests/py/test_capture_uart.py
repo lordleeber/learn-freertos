@@ -65,6 +65,13 @@ class Capture(unittest.TestCase):
             self.assertEqual(p.wait(5), 0)
         self.assertIn(b"REGS", self.out.read_bytes())
 
+    def test_esp_idf_panic_ends_the_capture(self):
+        p = self.start(60000)
+        with open(self.fifo, "wb", buffering=0) as w:
+            w.write(b"$0,0,BOOT*00\nassert failed: x\r\nCPU halted.\r\n")
+            self.assertEqual(p.wait(5), 0)
+        self.assertIn(b"assert failed", self.out.read_bytes())
+
     def test_lines_after_an_assert_are_kept_so_they_can_be_judged(self):
         p = self.start(60000)
         with open(self.fifo, "wb", buffering=0) as w:

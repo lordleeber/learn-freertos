@@ -1,0 +1,24 @@
+# ESP-IDF 的設定，只寫和它的預設值不同的。STM32 那邊對應的是 config/FreeRTOSConfig.h。
+CONFIG_IDF_TARGET="esp32c3"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# 一個 tick 1 ms。預設是 100，也就是 10 ms
+CONFIG_FREERTOS_HZ=1000
+
+# timer task 的優先權，要和 app/app_tasks.h 的 PRIO_TIMER 一樣。預設是 1
+CONFIG_FREERTOS_TIMER_TASK_PRIORITY=4
+
+# 狀態回報要用：讀出所有 task 的狀態，以及每個 task 用了多少 CPU。微秒用 64 位元，才不會歸零
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
+
+# 出事時印出原因，然後停住。預設是重新開機，問題會被藏起來
+CONFIG_ESP_SYSTEM_PANIC_PRINT_HALT=y
+# 看門狗：idle task 5 秒沒輪到就當作出事。預設只印一行警告
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# ESP-IDF 自己的紀錄也從 UART0 出去，會夾在我們的事件中間，所以只留錯誤：看門狗的原因要靠它才印得出來
+CONFIG_BOOTLOADER_LOG_LEVEL_ERROR=y
+CONFIG_LOG_DEFAULT_LEVEL_ERROR=y

@@ -36,3 +36,6 @@ endforeach()
 # 這幾項自己就會同時跑好幾個模擬，不要再和別人疊在一起，否則會慢到逾時
 set_tests_properties(sh_led_tasks sh_button sh_button_notify sh_commands sh_faults sh_inversion PROPERTIES PROCESSORS 3)
 set_tests_properties(sh_uart_blocking PROPERTIES PROCESSORS 2)
+# 另外要 ESP-IDF，沒有安裝就略過
+add_test(NAME sh_esp32c3 COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/sh/test_esp32c3.sh")
+set_tests_properties(sh_esp32c3 PROPERTIES TIMEOUT 180 PROCESSORS 3 SKIP_RETURN_CODE 77)

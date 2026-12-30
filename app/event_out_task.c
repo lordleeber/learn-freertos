@@ -13,7 +13,7 @@
 #include "event.h"
 #include "experiment.h"
 #include "ring.h"
-#include "stm32f4xx.h"
+#include "irq_lock.h"
 
 static char s_buf[LOG_BUF_BYTES];
 static struct ring_pos s_pos;
@@ -75,11 +75,11 @@ static void log_task(void *arg)
                 continue; /* 上一個字還沒送完。別人要用 CPU 時，隨時可以從這裡插進來 */
             }
             /* 「拿走」和「送出」要一起做完，否則剛好在中間出事停機，那個字就會不見。
-             * 用 __disable_irq() 是因為優先權 0～4 的中斷也可能出事，核心的 critical section 擋不住 */
-            __disable_irq();
+             * 連核心擋不住的中斷都要關，因為優先權 0～4 的中斷也可能出事 */
+            irq_all_off();
             s_last = ring_pop(&s_ring);
             board_uart_put(s_last);
-            __enable_irq();
+            irq_all_on();
         }
         (void)xSemaphoreTake(s_wake, portMAX_DELAY);
     }
