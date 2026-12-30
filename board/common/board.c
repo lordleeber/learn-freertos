@@ -1,18 +1,11 @@
 #include "board.h"
 #include "port.h"
 #include "stm32f4xx.h"
+#include "time_base.h"
 
 #define UART_BAUD 115200u
 
-static volatile uint32_t s_millis;
 static uint32_t s_hclk_hz;
-
-void SysTick_Handler(void);
-
-void SysTick_Handler(void)
-{
-    s_millis++;
-}
 
 static void gpio_mode(GPIO_TypeDef *port, unsigned pin, uint32_t mode)
 {
@@ -53,7 +46,7 @@ void board_init(void)
     s_hclk_hz = port_clock_init();
     gpio_init();
     uart_init();
-    SysTick_Config(s_hclk_hz / 1000u);
+    time_base_init(s_hclk_hz);
 }
 
 const char *board_name(void)
@@ -64,11 +57,6 @@ const char *board_name(void)
 uint32_t board_hclk_hz(void)
 {
     return s_hclk_hz;
-}
-
-uint32_t board_millis(void)
-{
-    return s_millis;
 }
 
 void board_idle(void)

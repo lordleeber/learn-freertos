@@ -13,9 +13,13 @@ from pathlib import Path
 
 PROTOCOL_VERSION = "1"
 LINE_MAX = 64  # 含換行
-# 每個事件的參數允許哪些值；None 代表不限制內容，只檢查個數
+# 每個事件的參數允許哪些值；None 代表不限制內容，NUMBER 代表十進位數字
 ON_OFF = ("0", "1")
-ARGS = {"BOOT": (None, None, None), "LED": (("0", "1"), ON_OFF), "BTN": (ON_OFF,), "WORK": (ON_OFF,)}
+NUMBER = object()
+ARGS = {
+    "BOOT": (None, None, None), "LED": (("0", "1"), ON_OFF), "BTN": (ON_OFF,), "WORK": (ON_OFF,),
+    "BEAT": (NUMBER,), "ASSERT": (None, NUMBER), "FPU": (("0", "1"), NUMBER, NUMBER, NUMBER),
+}
 
 LINE_RE = re.compile(r"\$(\d+),(\d+),([A-Z]+)((?:,[^$,*]*)*)\*([0-9A-F]{2})", re.ASCII)
 BSRR_RE = re.compile(r"(GPIO[A-Z]): unimplemented device write \(size 4, offset 0x018, value 0x([0-9a-f]{8})\)")
@@ -47,6 +51,9 @@ class Result:
     received: int = 0
     missed: list = field(default_factory=list)
     led_intervals: dict = field(default_factory=dict)
+    beats: int = 0
+    beat_intervals: list = field(default_factory=list)
+    fpu: dict = field(default_factory=dict)
 
 
 def parse_line(line):
@@ -63,9 +70,15 @@ def parse_line(line):
     return Record(int(m[1]), int(m[2]), m[3], tuple(m[4].split(",")[1:]))
 
 
+def _arg_ok(arg, allowed):
+    if allowed is None:
+        return True
+    return bool(re.fullmatch(r"[0-9]+", arg)) if allowed is NUMBER else arg in allowed
+
+
 def _args_ok(r):
     allowed = ARGS[r.evt]
-    return len(r.args) == len(allowed) and all(ok is None or a in ok for a, ok in zip(r.args, allowed))
+    return len(r.args) == len(allowed) and all(map(_arg_ok, r.args, allowed))
 
 
 def _check_stream(lines, res):
@@ -102,10 +115,10 @@ def _check_stream(lines, res):
 
 
 def _check_alternates(res):
-    """LED、BTN、WORK 都從 0 開始，每一筆事件一定是變化。"""
+    """最後一個參數是 0／1 的事件（LED、BTN、WORK）都從 0 開始，每一筆一定是變化。"""
     state = {}
     for r in res.records:
-        if r.evt == "BOOT":
+        if ARGS[r.evt][-1] is not ON_OFF:
             continue
         key = (r.evt, *r.args[:-1])
         if state.get(key, "0") == r.args[-1]:
@@ -187,13 +200,59 @@ def _check_gpio(res, gpio):
         res.errors.append(f"第 {n + 1} 筆 LED 事件和實際寫入暫存器的內容不一致")
 
 
-def check(lines, presses=None, gpio=None, allow_missed_in_work=False):
+def _check_assert(res, expected):
+    """韌體停在 assert 是錯誤，除非這次就是要它停；停下來之後不能再有事件。"""
+    halts = [i for i, r in enumerate(res.records) if r.evt == "ASSERT"]
+    where = ":".join(res.records[halts[0]].args) if halts else None
+    if where != expected:
+        res.errors.append(f"韌體停在 assert：{where}" if where else "韌體沒有停在 assert")
+        if expected and where:
+            res.errors.append(f"應該停在 {expected}")
+    if halts and halts[0] != len(res.records) - 1:
+        res.errors.append(f"assert 之後沒有停住，又送了 {res.records[halts[0] + 1]}")
+
+
+def _check_beats(res, period):
+    beats = [r for r in res.records if r.evt == "BEAT"]
+    res.beats = len(beats)
+    # 第一筆在開機後一個週期，所以從 0 開始算間隔
+    res.beat_intervals = [b.ms - a for a, b in zip([0] + [r.ms for r in beats], beats)]
+    expected = res.records[-1].ms // period
+    if abs(res.beats - expected) > 1:
+        res.errors.append(f"到 {res.records[-1].ms} ms 為止，心跳應有 {expected} ±1 筆，實際 {res.beats} 筆")
+    bad = [(r.ms, iv) for r, iv in zip(beats, res.beat_intervals) if abs(iv - period) > 1]
+    if bad:
+        res.errors.append(f"心跳間隔應為 {period} ±1 ms，有 {len(bad)} 筆不對，第一筆在 {bad[0][0]} ms，間隔 {bad[0][1]} ms")
+    skipped = next((r for i, r in enumerate(beats) if int(r.args[0]) != i), None)
+    if skipped:
+        res.errors.append(f"心跳編號不連續：{skipped}")
+
+
+def _check_fpu(res, minimum):
+    for r in res.records:
+        if r.evt != "FPU":
+            continue
+        task, step, rounds, total = map(int, r.args)
+        res.fpu[task] = res.fpu.get(task, 0) + 1
+        want = 496 + 31 * step * rounds
+        if total != want:
+            res.errors.append(f"浮點總和不對：task {task} 在 {r.ms} ms 算出 {total}，應為 {want}")
+    for task in (0, 1):
+        if minimum is not None and res.fpu.get(task, 0) < minimum:
+            res.errors.append(f"task {task} 只回報 {res.fpu.get(task, 0)} 次浮點計算，至少要 {minimum} 次")
+
+
+def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=None, expect_assert=None, min_fpu=None):
     res = Result()
     _check_stream(lines, res)
     if not res.records:
         return res
     _check_alternates(res)
     _led_intervals(res)
+    _check_assert(res, expect_assert)
+    _check_fpu(res, min_fpu)
+    if beat_ms is not None:
+        _check_beats(res, beat_ms)
     if presses is not None:
         _check_buttons(res, presses, allow_missed_in_work)
     if gpio is not None:
@@ -207,6 +266,11 @@ def summary(res):
         out.append(f"事件 {len(res.records)} 筆，最後時間 {res.records[-1].ms} ms")
     for led, iv in sorted(res.led_intervals.items()):
         out.append(f"LED {led} 半週期 {len(iv)} 個：最小 {min(iv)}／中位 {statistics.median(iv):g}／最大 {max(iv)} ms")
+    if res.beat_intervals:
+        iv = res.beat_intervals
+        out.append(f"心跳 {res.beats} 筆，間隔最小 {min(iv)}／中位 {statistics.median(iv):g}／最大 {max(iv)} ms")
+    for task, n in sorted(res.fpu.items()):
+        out.append(f"浮點計算 task {task}：{n} 次")
     if res.pressed:
         out.append(f"按鍵 {res.pressed} 次，收到 {res.received} 次，漏接 {len(res.missed)} 次 {res.missed or ''}".rstrip())
     return out
@@ -219,11 +283,14 @@ def main():
     ap.add_argument("--gpio-log", type=Path, help="QEMU -d unimp 的輸出")
     ap.add_argument("--allow-missed-in-work", action="store_true",
                     help="漏接若完全落在阻塞工作期間，視為已知缺陷（只給裸機基線用）")
+    ap.add_argument("--beat-ms", type=int, help="檢查心跳，週期是幾毫秒")
+    ap.add_argument("--expect-assert", metavar="檔名:行號", help="韌體必須停在這個 assert（負向測試用）")
+    ap.add_argument("--min-fpu", type=int, metavar="N", help="兩個 FPU task 各要回報至少 N 次")
     a = ap.parse_args()
     lines = a.log.read_text("ascii", "replace").splitlines()
     presses = [tuple(p) for p in json.loads(a.presses.read_text())] if a.presses else None
     gpio = a.gpio_log.read_text("utf-8", "replace").splitlines() if a.gpio_log else None
-    res = check(lines, presses, gpio, a.allow_missed_in_work)
+    res = check(lines, presses, gpio, a.allow_missed_in_work, a.beat_ms, a.expect_assert, a.min_fpu)
     print("\n".join(summary(res)))
     for e in res.errors:
         print(f"不通過：{e}")

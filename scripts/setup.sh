@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 安裝釘住版本的工具與第三方原始碼，全部放在 repo 目錄裡，不動系統。
 #   .tools/       ARM GCC、QEMU
-#   third_party/  CMSIS、Unity
+#   third_party/  CMSIS、FreeRTOS 核心、Unity
 # 可以重複執行：已經裝好而且版本正確的會跳過，其他任何狀況都停下來報錯。
 set -euo pipefail
 
@@ -84,6 +84,8 @@ fetch_source cmsis-device-f4 https://github.com/STMicroelectronics/cmsis-device-
     v2.6.12 8c79dcf2f1d866d139a5d66240083ae6194b6dd1
 fetch_source cmsis-core https://github.com/STMicroelectronics/cmsis-core \
     v5.6.0_cm4 be0e91fb4ba19a2ee427ba8b6b75b43eb02b2810
+fetch_source freertos-kernel https://github.com/FreeRTOS/FreeRTOS-Kernel \
+    V11.3.4 42f31723b1badb1cf23dbf05934d3d0d8ad65435
 fetch_source unity https://github.com/ThrowTheSwitch/Unity \
     v2.7.0 b6763fbd9cedfacaa89e2ad9fd00d615a234e355
 
