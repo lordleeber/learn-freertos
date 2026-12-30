@@ -44,17 +44,17 @@
 <li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
 </ul>
 
-<h2 id="s1">6.1　故意弄壞七種，看它怎麼說</h2>
+<h2 id="s1">6.1　故意把它弄壞，看它怎麼說</h2>
 <h3>先跑一次</h3>
-<p>這支測試編出好幾個會自己出事的韌體。每個都有一個名叫 <code>culprit</code> 的 task，在第 1 秒闖禍：</p>
+<p>這支測試編出十幾個會自己出事的韌體。幾乎每個都有一個名叫 <code>culprit</code> 的 task，在第 1 秒闖禍：</p>
 @@CMD faults@@
-@@OUT faults | 2 4 6 8 9 10 12 26@@
+@@OUT faults | 2 4 8 10 11 12 14 28@@
 <ol class="notes">
 <li><b class="mk">①</b> 這種溢位跳過了核心會檢查的地方，現在也抓得到（6.3 節）。</li>
 <li><b class="mk">②</b> 讀一個不存在的位址，CPU 自己會發現（6.4 節）。</li>
 <li><b class="mk">③</b> 在中斷裡出事：報的是中斷編號，不是剛好被打斷的那個 task。</li>
 <li><b class="mk">④</b> 對照組，拿掉護欄：溢位弄壞了核心自己的變數，<strong class="bad">一句話都沒說就停了</strong>。</li>
-<li><b class="mk">⑤</b> 對照組，拿掉護欄：溢位寫到別人的記憶體，<strong class="bad">完全沒被發現</strong>，還繼續跑。這種最糟，錯誤會在很久以後、別的地方冒出來。</li>
+<li><b class="mk">⑤</b> 對照組，拿掉護欄：溢位弄壞了別人的記憶體，<strong class="bad">200 ms 之後才在別的地方出事</strong>。報的是 <code>isr14</code>，也就是核心換 task 的中斷，完全看不出兇手是 <code>culprit</code>。這種最難查。</li>
 <li><b class="mk">⑥</b> 回報的位址換算回去，正好是闖禍的函式。</li>
 <li><b class="mk">⑦</b> 停機時送出的完整三行，內容在 6.4 節拆開看。</li>
 <li><b class="mk">⑧</b> 有一種情況連護欄也擋不住，所以改在編譯時擋（6.3 節）。</li>
@@ -81,16 +81,18 @@
 </svg>
 <figcaption>圖 6.1　出事的方式有很多種，出口只有一個。中間兩段刻意不依賴核心，因為這時核心的資料可能已經壞了。</figcaption>
 </figure>
-@@CODE app/fault.c | static void begin(const char *kind, const char *name) | } | 所有故障的第一步 | __disable_irq ; if (entered) ; event_fault@@
+@@CODE app/fault.c | static void begin(const char *kind, const char *name) | } | 所有故障的第一步 | __disable_irq ; if (entered) ; stack_guard_off@@
+<p>最後關掉的「護欄」是下一節的主角。先記得它要讓路：出事的 task 可能只剩幾十 bytes 的 stack，不關掉的話，送報告時會自己再撞上一次。</p>
 <h3>「是誰」沒有想像中簡單</h3>
 <table>
 <thead><tr><th>什麼時候出事</th><th>核心說目前的 task 是</th><th>我們回報</th></tr></thead>
 <tbody>
 <tr><td>task 正在執行</td><td>它自己</td><td>task 名稱</td></tr>
 <tr><td>中斷裡</td><td>剛好被打斷的那個，它是無辜的</td><td><code>isr</code> 加編號，例如 <code>isr22</code></td></tr>
-<tr><td>排程器啟動之前</td><td>等一下第一個要跑的，它還沒開始</td><td><code>main</code></td></tr>
+<tr><td>第一個 task 開始之前</td><td>等一下第一個要跑的，它還沒開始</td><td><code>main</code></td></tr>
 </tbody>
 </table>
+<p>分辨第一列與第三列的方法，是看出事時用的是哪一個 stack：task 用自己的，<code>main()</code> 和中斷用另一塊共用的（<a href="#s8">6.8 節</a>的第一題會再提到）。</p>
 
 <h2 id="s3">6.3　stack 護欄：讓溢位的第一步就踩到警報</h2>
 <div class="box">
@@ -181,18 +183,18 @@
 <p>送到電腦的原始資料長這樣，百分比是電腦端算的：</p>
 @@OUT lines | 1 3@@
 <ol class="notes">
-<li><b class="mk">①</b> 這段時間過了 5,000,221 µs，有 8 個 task，heap 現在剩 7,528 bytes，最少的時候也是 7,528。</li>
-<li><b class="mk">②</b> <code>work</code> 的 stack 最少剩過 568 bytes，這 5 秒用了 750,019 µs 的 CPU，也就是 15%。</li>
+<li><b class="mk">①</b> 這段時間過了 5,000,222 µs，有 8 個 task，heap 現在剩 7,456 bytes，最少的時候也是 7,456。</li>
+<li><b class="mk">②</b> <code>work</code> 的 stack 最少剩過 680 bytes，這 5 秒用了 750,014 µs 的 CPU，也就是 15%。</li>
 </ol>
 <table>
 <thead><tr><th>數字</th><th>核心怎麼知道的</th><th>要注意</th></tr></thead>
 <tbody>
 <tr><td>stack 餘裕</td><td>建立 task 時把整塊 stack 填滿同一個值。之後從最低處數，還有幾格沒被改過</td><td>這是「到目前為止的最低紀錄」，沒走過的路徑不算在內</td></tr>
-<tr><td>CPU 使用率</td><td>每次換 task 時看一次計時器 TIM5（每 1 µs 加 1），把差距記在剛才那個 task 頭上</td><td>中斷花的時間，會算在被打斷的 task 身上</td></tr>
+<tr><td>CPU 使用率</td><td>每次換 task 時看一次計時器 TIM5（每 1 µs 加 1），把差距記在剛才那個 task 頭上</td><td>中斷花的時間，會算在被打斷的 task 身上。TIM5 每 71.6 分鐘歸零一次，核心會因此漏算，所以 <code>board_us()</code> 把它接成 64 位元</td></tr>
 <tr><td>heap 最少剩過</td><td>每次分配時順手記錄</td><td>只看總量，看不出是不是切得很碎</td></tr>
 </tbody>
 </table>
-@@CODE app/status.c | /* 核心數的是 | before[t->xTaskNumber] = | 每個 task 送一行 | untouched - cost@@
+@@CODE app/status.c | /* 核心數的是 | before[t->xTaskNumber] = used | 每個 task 送一行 | untouched - cost@@
 
 <h2 id="s6">6.6　怎麼重現這一章</h2>
 <p>這一章停在第 6 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
@@ -216,6 +218,7 @@ scripts/test_all.sh</pre></div>
 <div><h4>在中斷裡出事，卻怪罪 task</h4><p><strong>原因</strong>：核心的「目前 task」在中斷裡仍然有值，但那只是剛好被打斷的人。</p><p><strong>做法</strong>：先看 IPSR 暫存器。不是 0 就是在中斷裡，數字減 16 是中斷編號。</p></div>
 <div><h4>把大陣列放在 task 的 stack 上</h4><p><strong>後果</strong>：平常沒事，走到那個函式才溢位。</p><p><strong>做法</strong>：改成 <code>static</code>。這個 repo 超過 128 bytes 就編不過。</p></div>
 <div><h4>看到 stack 餘裕很多，就把 stack 縮小</h4><p><strong>原因</strong>：那是走過的路徑中的最低紀錄。QEMU 裡沒發生的事，板子上可能會發生。</p><p><strong>做法</strong>：留餘裕，等第 9 步在板子上量過再說。</p></div>
+<div><h4>故障處理本身沒有測過</h4><p><strong>後果</strong>：真的出事時才發現它送不出訊息。我們自審時就抓到一個：stack 快用完的 task 一 assert，整份報告都不見。</p><p><strong>做法</strong>：故意在最糟的狀況下觸發，例如 6.1 節的 <code>low_stack</code>。</p></div>
 <div><h4>只有「會通過」的測試</h4><p><strong>原因</strong>：拿掉護欄也通過的話，代表測試根本沒在測護欄。</p><p><strong>做法</strong>：像 6.1 節那樣，每道防線都留一個拿掉它的對照組。</p></div>
 </div>
 

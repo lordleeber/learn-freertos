@@ -136,9 +136,9 @@ details p { margin: .6rem 0 0; }
 <li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
 </ul>
 
-<h2 id="s1">6.1　故意弄壞七種，看它怎麼說</h2>
+<h2 id="s1">6.1　故意把它弄壞，看它怎麼說</h2>
 <h3>先跑一次</h3>
-<p>這支測試編出好幾個會自己出事的韌體。每個都有一個名叫 <code>culprit</code> 的 task，在第 1 秒闖禍：</p>
+<p>這支測試編出十幾個會自己出事的韌體。幾乎每個都有一個名叫 <code>culprit</code> 的 task，在第 1 秒闖禍：</p>
 <div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu &gt;/dev/null &amp;&amp; cmake --build --preset qemu &gt;/dev/null
 tests/sh/test_faults.sh</pre></div>
 <div class="out"><p>實際輸出</p><pre>stack：FAULT,STACK,culprit
@@ -146,33 +146,35 @@ stack_skip：FAULT,STACK,culprit <b class="mk">①</b>
 heap：FAULT,HEAP,culprit
 cpu：FAULT,CPU,culprit <b class="mk">②</b>
 assert：FAULT,ASSERT,culprit
+low_stack：FAULT,ASSERT,culprit
+cpu_main：FAULT,CPU,main
 isr：FAULT,ASSERT,isr22 <b class="mk">③</b>
 stack_hook：FAULT,STACK,culprit
-stack_bare（沒有護欄）：沒有任何訊息就停了，最後一行是 $12,1000,LED,0,1*4E <b class="mk">④</b>
-stack_skip_bare（沒有護欄）：沒被發現，照常執行，最後一行是 $26,2000,LED,0,0*4B <b class="mk">⑤</b>
+stack_bare（沒有護欄）：沒有任何訊息，最後一行是 $12,1000,LED,0,1*4E <b class="mk">④</b>
+stack_skip_bare（沒有護欄）：200 ms 之後才出事，而且報成 CPU,isr14 <b class="mk">⑤</b>
 cpu：PC 0800070e 在 culprit_task() <b class="mk">⑥</b>
 == stack
 $13,1000,FAULT,STACK,culprit*62 <b class="mk">⑦</b>
 $14,1000,REGS,00000000,00000000*07
-$15,1000,FSR,00000092,40000000,20000478*68
+$15,1000,FSR,00000092,40000000,2000047c*33
 == stack_skip
 $13,1000,FAULT,STACK,culprit*62
 $14,1000,REGS,00000000,00000000*07
-$15,1000,FSR,00000092,40000000,2000044c*30
+$15,1000,FSR,00000092,40000000,20000434*60
 == cpu
 $13,1000,FAULT,CPU,culprit*6A
-$14,1000,REGS,0800070e,080022d5*04
+$14,1000,REGS,0800070e,08002399*54
 $15,1000,FSR,00008200,40000000,30000000*63
 == heap
 $13,1000,FAULT,HEAP,culprit*30
-$14,1000,HEAP,6400,6400*18
+$14,1000,HEAP,6320,6320*18
 區域變數 400 bytes 的函式：編譯時就擋下 <b class="mk">⑧</b></pre></div>
 <ol class="notes">
 <li><b class="mk">①</b> 這種溢位跳過了核心會檢查的地方，現在也抓得到（6.3 節）。</li>
 <li><b class="mk">②</b> 讀一個不存在的位址，CPU 自己會發現（6.4 節）。</li>
 <li><b class="mk">③</b> 在中斷裡出事：報的是中斷編號，不是剛好被打斷的那個 task。</li>
 <li><b class="mk">④</b> 對照組，拿掉護欄：溢位弄壞了核心自己的變數，<strong class="bad">一句話都沒說就停了</strong>。</li>
-<li><b class="mk">⑤</b> 對照組，拿掉護欄：溢位寫到別人的記憶體，<strong class="bad">完全沒被發現</strong>，還繼續跑。這種最糟，錯誤會在很久以後、別的地方冒出來。</li>
+<li><b class="mk">⑤</b> 對照組，拿掉護欄：溢位弄壞了別人的記憶體，<strong class="bad">200 ms 之後才在別的地方出事</strong>。報的是 <code>isr14</code>，也就是核心換 task 的中斷，完全看不出兇手是 <code>culprit</code>。這種最難查。</li>
 <li><b class="mk">⑥</b> 回報的位址換算回去，正好是闖禍的函式。</li>
 <li><b class="mk">⑦</b> 停機時送出的完整三行，內容在 6.4 節拆開看。</li>
 <li><b class="mk">⑧</b> 有一種情況連護欄也擋不住，所以改在編譯時擋（6.3 節）。</li>
@@ -199,16 +201,18 @@ $14,1000,HEAP,6400,6400*18
 </svg>
 <figcaption>圖 6.1　出事的方式有很多種，出口只有一個。中間兩段刻意不依賴核心，因為這時核心的資料可能已經壞了。</figcaption>
 </figure>
-<figure class="code" data-rev="WORK"><p class="cap"><b>app/fault.c:43–55</b> 所有故障的第一步</p><pre><span class="ln" data-n="43"><i class="kw">static</i> <i class="kw">void</i> begin(<i class="kw">const</i> <i class="kw">char</i> *kind, <i class="kw">const</i> <i class="kw">char</i> *name)</span><span class="ln" data-n="44">{</span><span class="ln" data-n="45">    <i class="kw">static</i> <i class="kw">bool</i> entered;</span><span class="ln" data-n="46"></span><span class="ln" data-n="47">    <i class="cmt">/* 核心的 critical section 只擋優先權 5～15，這裡要連其他中斷都停掉 */</i></span><span class="ln hl" data-n="48">    __disable_irq();</span><span class="ln hl" data-n="49">    <i class="kw">if</i> (entered) { <i class="cmt">/* 回報的途中自己又出事，不要無窮遞迴 */</i></span><span class="ln" data-n="50">        <i class="kw">for</i> (;;) {</span><span class="ln" data-n="51">        }</span><span class="ln" data-n="52">    }</span><span class="ln" data-n="53">    entered = true;</span><span class="ln hl" data-n="54">    event_fault(kind, name);</span><span class="ln" data-n="55">}</span></pre></figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/fault.c:51–65</b> 所有故障的第一步</p><pre><span class="ln" data-n="51"><i class="kw">static</i> <i class="kw">void</i> begin(<i class="kw">const</i> <i class="kw">char</i> *kind, <i class="kw">const</i> <i class="kw">char</i> *name)</span><span class="ln" data-n="52">{</span><span class="ln" data-n="53">    <i class="kw">static</i> <i class="kw">bool</i> entered;</span><span class="ln" data-n="54"></span><span class="ln" data-n="55">    <i class="cmt">/* 核心的 critical section 只擋優先權 5～15，這裡要連其他中斷都停掉 */</i></span><span class="ln hl" data-n="56">    __disable_irq();</span><span class="ln hl" data-n="57">    <i class="kw">if</i> (entered) { <i class="cmt">/* 回報的途中自己又出事，不要無窮遞迴 */</i></span><span class="ln" data-n="58">        <i class="kw">for</i> (;;) {</span><span class="ln" data-n="59">        }</span><span class="ln" data-n="60">    }</span><span class="ln" data-n="61">    entered = true;</span><span class="ln" data-n="62">    <i class="cmt">/* 出事的 task 可能只剩幾十 bytes 的 stack。之後不會再回去執行它，護欄那 128 bytes 就讓給這份報告用 */</i></span><span class="ln hl" data-n="63">    stack_guard_off();</span><span class="ln" data-n="64">    event_fault(kind, name);</span><span class="ln" data-n="65">}</span></pre></figure>
+<p>最後關掉的「護欄」是下一節的主角。先記得它要讓路：出事的 task 可能只剩幾十 bytes 的 stack，不關掉的話，送報告時會自己再撞上一次。</p>
 <h3>「是誰」沒有想像中簡單</h3>
 <table>
 <thead><tr><th>什麼時候出事</th><th>核心說目前的 task 是</th><th>我們回報</th></tr></thead>
 <tbody>
 <tr><td>task 正在執行</td><td>它自己</td><td>task 名稱</td></tr>
 <tr><td>中斷裡</td><td>剛好被打斷的那個，它是無辜的</td><td><code>isr</code> 加編號，例如 <code>isr22</code></td></tr>
-<tr><td>排程器啟動之前</td><td>等一下第一個要跑的，它還沒開始</td><td><code>main</code></td></tr>
+<tr><td>第一個 task 開始之前</td><td>等一下第一個要跑的，它還沒開始</td><td><code>main</code></td></tr>
 </tbody>
 </table>
+<p>分辨第一列與第三列的方法，是看出事時用的是哪一個 stack：task 用自己的，<code>main()</code> 和中斷用另一塊共用的（<a href="#s8">6.8 節</a>的第一題會再提到）。</p>
 
 <h2 id="s3">6.3　stack 護欄：讓溢位的第一步就踩到警報</h2>
 <div class="box">
@@ -259,10 +263,10 @@ PC=$(grep -o 'REGS,[0-9a-f]*' build/lab/sim/uart.log | cut -d, -f2)
 .tools/arm-none-eabi-gcc/bin/arm-none-eabi-addr2line -f -s -e build/lab/rtos.elf 0x$PC</pre></div>
 <div class="out"><p>實際輸出</p><pre>結果：通過
 $13,1000,FAULT,CPU,culprit*6A <b class="mk">①</b>
-$14,1000,REGS,0800070e,080022d5*04 <b class="mk">②</b>
+$14,1000,REGS,0800070e,08002399*54 <b class="mk">②</b>
 $15,1000,FSR,00008200,40000000,30000000*63 <b class="mk">③</b>
 culprit_task <b class="mk">④</b>
-fault_trigger.c:53 <b class="mk">⑤</b></pre></div>
+fault_trigger.c:66 <b class="mk">⑤</b></pre></div>
 <ol class="notes">
 <li><b class="mk">①</b> 種類是 <code>CPU</code>，闖禍的是 <code>culprit</code>。</li>
 <li><b class="mk">②</b> 第一個數字是 <strong>PC</strong>：出事那一條指令的位址。第二個是 <strong>LR</strong>：這個函式做完要回去哪裡。</li>
@@ -296,21 +300,21 @@ fault_trigger.c:53 <b class="mk">⑤</b></pre></div>
 </tbody>
 </table>
 <p>第二個欄位 HFSR 都是 <code>40000000</code>，意思是「原本是比較輕的錯誤，因為沒有另外開對應的中斷，所以升級成 HardFault」。我們刻意不開，讓四種錯誤走同一個入口。</p>
-<figure class="code" data-rev="WORK"><p class="cap"><b>app/fault.c:97–117</b> 分辨是溢位，還是別的錯</p><pre><span class="ln" data-n="97">    <i class="type">uint32_t</i> cfsr = SCB-&gt;CFSR; <i class="cmt">/* 原因，每個位元代表一種 */</i></span><span class="ln" data-n="98">    <i class="type">uint32_t</i> hfsr = SCB-&gt;HFSR;</span><span class="ln" data-n="99">    <i class="type">uint32_t</i> address = <i class="num">0</i>; <i class="cmt">/* 碰了哪個位址，不一定知道 */</i></span><span class="ln" data-n="100">    <i class="cmt">/* 連存這 8 個暫存器都失敗，代表 stack 已經沒有空間，regs 的內容不能相信 */</i></span><span class="ln hl" data-n="101">    <i class="kw">bool</i> saved = (cfsr &amp; (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk)) == <i class="num">0u</i>;</span><span class="ln" data-n="102">    <i class="cmt">/* EXC_RETURN 的第 3 位元：1 代表出事時在 task 裡，0 代表在中斷裡 */</i></span><span class="ln" data-n="103">    <i class="type">uint32_t</i> exception = (exc_return &amp; <i class="num">8u</i>) != <i class="num">0u</i> || !saved ? <i class="num">0u</i> : regs-&gt;xpsr &amp; <i class="num">0x1FFu</i>;</span><span class="ln" data-n="104"></span><span class="ln" data-n="105">    <i class="kw">if</i> ((cfsr &amp; SCB_CFSR_MMARVALID_Msk) != <i class="num">0u</i>) {</span><span class="ln" data-n="106">        address = SCB-&gt;MMFAR;</span><span class="ln" data-n="107">    } <i class="kw">else</i> <i class="kw">if</i> ((cfsr &amp; SCB_CFSR_BFARVALID_Msk) != <i class="num">0u</i>) {</span><span class="ln" data-n="108">        address = SCB-&gt;BFAR;</span><span class="ln" data-n="109">    }</span><span class="ln hl" data-n="110">    <i class="kw">if</i> (!saved || stack_guard_hit(address)) {</span><span class="ln" data-n="111">        begin(<i class="str">"STACK"</i>, current_task()); <i class="cmt">/* 護欄永遠屬於目前的 task，就算是核心在中斷裡撞到的 */</i></span><span class="ln" data-n="112">    } <i class="kw">else</i> {</span><span class="ln" data-n="113">        begin(<i class="str">"CPU"</i>, who(exception));</span><span class="ln" data-n="114">    }</span><span class="ln" data-n="115">    event_regs(saved ? regs-&gt;pc : <i class="num">0u</i>, saved ? regs-&gt;lr : <i class="num">0u</i>, cfsr, hfsr, address);</span><span class="ln" data-n="116">    halt();</span><span class="ln" data-n="117">}</span></pre></figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/fault.c:107–132</b> 分辨是溢位，還是別的錯</p><pre><span class="ln" data-n="107">    <i class="type">uint32_t</i> cfsr = SCB-&gt;CFSR; <i class="cmt">/* 原因，每個位元代表一種 */</i></span><span class="ln" data-n="108">    <i class="type">uint32_t</i> hfsr = SCB-&gt;HFSR;</span><span class="ln" data-n="109">    <i class="type">uint32_t</i> address = <i class="num">0</i>; <i class="cmt">/* 碰了哪個位址，不一定知道 */</i></span><span class="ln" data-n="110">    <i class="kw">bool</i> guard = false;   <i class="cmt">/* 是不是撞到護欄 */</i></span><span class="ln" data-n="111">    <i class="kw">bool</i> uses_psp = (exc_return &amp; <i class="num">4u</i>) != <i class="num">0u</i>; <i class="cmt">/* 第 2 位元：出事時用的是哪一個 stack */</i></span><span class="ln" data-n="112">    <i class="cmt">/* 連存這 8 個暫存器都失敗，代表 stack 已經沒有空間，regs 的內容不能相信 */</i></span><span class="ln hl" data-n="113">    <i class="kw">bool</i> saved = (cfsr &amp; (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk)) == <i class="num">0u</i>;</span><span class="ln" data-n="114">    <i class="cmt">/* EXC_RETURN 的第 3 位元：1 代表出事時在 task 裡，0 代表在中斷裡 */</i></span><span class="ln" data-n="115">    <i class="type">uint32_t</i> exception = (exc_return &amp; <i class="num">8u</i>) != <i class="num">0u</i> || !saved ? <i class="num">0u</i> : regs-&gt;xpsr &amp; <i class="num">0x1FFu</i>;</span><span class="ln" data-n="116"></span><span class="ln" data-n="117">    <i class="kw">if</i> ((cfsr &amp; SCB_CFSR_MMARVALID_Msk) != <i class="num">0u</i>) {</span><span class="ln" data-n="118">        address = SCB-&gt;MMFAR;</span><span class="ln" data-n="119">        guard = stack_guard_hit(address);</span><span class="ln" data-n="120">    } <i class="kw">else</i> <i class="kw">if</i> ((cfsr &amp; SCB_CFSR_BFARVALID_Msk) != <i class="num">0u</i>) {</span><span class="ln" data-n="121">        address = SCB-&gt;BFAR;</span><span class="ln" data-n="122">    }</span><span class="ln" data-n="123">    <i class="kw">if</i> (guard) {</span><span class="ln" data-n="124">        begin(<i class="str">"STACK"</i>, owner(true)); <i class="cmt">/* 護欄永遠屬於目前的 task，就算是核心在中斷裡撞到的 */</i></span><span class="ln hl" data-n="125">    } <i class="kw">else</i> <i class="kw">if</i> (!saved) {</span><span class="ln" data-n="126">        begin(<i class="str">"STACK"</i>, owner(uses_psp));</span><span class="ln" data-n="127">    } <i class="kw">else</i> {</span><span class="ln" data-n="128">        begin(<i class="str">"CPU"</i>, who(exception, uses_psp));</span><span class="ln" data-n="129">    }</span><span class="ln" data-n="130">    event_regs(saved ? regs-&gt;pc : <i class="num">0u</i>, saved ? regs-&gt;lr : <i class="num">0u</i>, cfsr, hfsr, address);</span><span class="ln" data-n="131">    halt();</span><span class="ln" data-n="132">}</span></pre></figure>
 
 <h2 id="s5">6.5　出事之前就看得到：狀態回報</h2>
 <h3>先跑一次：60 秒的紀錄，每 5 秒回報一次</h3>
 <div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset blackpill &gt;/dev/null &amp;&amp; cmake --build --preset blackpill &gt;/dev/null
 scripts/rtos_test.sh | sed -n '/^狀態回報/,/^結果/p'</pre></div>
-<div class="out"><p>實際輸出</p><pre>狀態回報 12 次，heap 最少剩過 7528 bytes。各 task 的 stack 最小餘裕與 CPU 使用率： <b class="mk">①</b>
+<div class="out"><p>實際輸出</p><pre>狀態回報 12 次，heap 最少剩過 7456 bytes。各 task 的 stack 最小餘裕與 CPU 使用率： <b class="mk">①</b>
   IDLE     剩  268 bytes，CPU 84.4～85.0% <b class="mk">②</b>
-  work     剩  568 bytes，CPU 15.0～15.6% <b class="mk">③</b>
-  status   剩  640 bytes，CPU 0.0～0.0%
-  led0     剩  560 bytes，CPU 0.0～0.0%
-  beat     剩  600 bytes，CPU 0.0～0.0%
-  led1     剩  664 bytes，CPU 0.0～0.0%
-  button   剩  620 bytes，CPU 0.0～0.0%
-  Tmr Svc  剩  648 bytes，CPU 0.0～0.0%
+  work     剩  680 bytes，CPU 15.0～15.6% <b class="mk">③</b>
+  status   剩  624 bytes，CPU 0.0～0.0%
+  led0     剩  648 bytes，CPU 0.0～0.0%
+  beat     剩  680 bytes，CPU 0.0～0.0%
+  led1     剩  632 bytes，CPU 0.0～0.0%
+  button   剩  596 bytes，CPU 0.0～0.0%
+  Tmr Svc  剩  656 bytes，CPU 0.0～0.0%
 結果：通過</pre></div>
 <ol class="notes">
 <li><b class="mk">①</b> heap 開機後就沒有再變少，因為所有 task 與 queue 都在開機時建立。</li>
@@ -318,22 +322,22 @@ scripts/rtos_test.sh | sed -n '/^狀態回報/,/^結果/p'</pre></div>
 <li><b class="mk">③</b> 阻塞工作每 330 ms 有 50 ms 在忙，算出來是 15.15%，量到的 15.0～15.6% 對得上。</li>
 </ol>
 <p>送到電腦的原始資料長這樣，百分比是電腦端算的：</p>
-<div class="out"><p>實際輸出</p><pre>$72,5000,STAT,5000221,8,7528,7528*1E <b class="mk">①</b>
-$73,5000,TASK,status,704,4*33
-$74,5000,TASK,work,568,750019*17 <b class="mk">②</b></pre></div>
+<div class="out"><p>實際輸出</p><pre>$72,5000,STAT,5000222,8,7456,7456*1D <b class="mk">①</b>
+$73,5000,TASK,status,688,4*36
+$74,5000,TASK,work,680,750014*1F <b class="mk">②</b></pre></div>
 <ol class="notes">
-<li><b class="mk">①</b> 這段時間過了 5,000,221 µs，有 8 個 task，heap 現在剩 7,528 bytes，最少的時候也是 7,528。</li>
-<li><b class="mk">②</b> <code>work</code> 的 stack 最少剩過 568 bytes，這 5 秒用了 750,019 µs 的 CPU，也就是 15%。</li>
+<li><b class="mk">①</b> 這段時間過了 5,000,222 µs，有 8 個 task，heap 現在剩 7,456 bytes，最少的時候也是 7,456。</li>
+<li><b class="mk">②</b> <code>work</code> 的 stack 最少剩過 680 bytes，這 5 秒用了 750,014 µs 的 CPU，也就是 15%。</li>
 </ol>
 <table>
 <thead><tr><th>數字</th><th>核心怎麼知道的</th><th>要注意</th></tr></thead>
 <tbody>
 <tr><td>stack 餘裕</td><td>建立 task 時把整塊 stack 填滿同一個值。之後從最低處數，還有幾格沒被改過</td><td>這是「到目前為止的最低紀錄」，沒走過的路徑不算在內</td></tr>
-<tr><td>CPU 使用率</td><td>每次換 task 時看一次計時器 TIM5（每 1 µs 加 1），把差距記在剛才那個 task 頭上</td><td>中斷花的時間，會算在被打斷的 task 身上</td></tr>
+<tr><td>CPU 使用率</td><td>每次換 task 時看一次計時器 TIM5（每 1 µs 加 1），把差距記在剛才那個 task 頭上</td><td>中斷花的時間，會算在被打斷的 task 身上。TIM5 每 71.6 分鐘歸零一次，核心會因此漏算，所以 <code>board_us()</code> 把它接成 64 位元</td></tr>
 <tr><td>heap 最少剩過</td><td>每次分配時順手記錄</td><td>只看總量，看不出是不是切得很碎</td></tr>
 </tbody>
 </table>
-<figure class="code" data-rev="WORK"><p class="cap"><b>app/status.c:35–42</b> 每個 task 送一行</p><pre><span class="ln" data-n="35">            <i class="cmt">/* 核心數的是「從最低處起，還有幾格是當初填的值」，護欄那一段永遠不會被寫，要扣掉 */</i></span><span class="ln" data-n="36">            <i class="type">uint32_t</i> untouched = t-&gt;usStackHighWaterMark * <i class="kw">sizeof</i>(<i class="type">StackType_t</i>);</span><span class="ln" data-n="37">            <i class="type">uint32_t</i> cost = stack_guard_cost(t-&gt;pxStackBase);</span><span class="ln" data-n="38"></span><span class="ln" data-n="39">            configASSERT(t-&gt;xTaskNumber &lt;= MAX_TASKS);</span><span class="ln hl" data-n="40">            event_task(t-&gt;pcTaskName, untouched &gt; cost ? untouched - cost : <i class="num">0u</i>,</span><span class="ln" data-n="41">                       t-&gt;ulRunTimeCounter - before[t-&gt;xTaskNumber]);</span><span class="ln" data-n="42">            before[t-&gt;xTaskNumber] = t-&gt;ulRunTimeCounter;</span></pre></figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/status.c:37–45</b> 每個 task 送一行</p><pre><span class="ln" data-n="37">            <i class="cmt">/* 核心數的是「從最低處起，還有幾格是當初填的值」，護欄那一段永遠不會被寫，要扣掉 */</i></span><span class="ln" data-n="38">            <i class="type">uint32_t</i> untouched = t-&gt;usStackHighWaterMark * <i class="kw">sizeof</i>(<i class="type">StackType_t</i>);</span><span class="ln" data-n="39">            <i class="type">uint32_t</i> cost = stack_guard_cost(t-&gt;pxStackBase);</span><span class="ln" data-n="40">            <i class="type">uint32_t</i> used = (<i class="type">uint32_t</i>)t-&gt;ulRunTimeCounter;</span><span class="ln" data-n="41"></span><span class="ln" data-n="42">            configASSERT(t-&gt;xTaskNumber &lt;= MAX_TASKS);</span><span class="ln hl" data-n="43">            event_task(t-&gt;pcTaskName, untouched &gt; cost ? untouched - cost : <i class="num">0u</i>,</span><span class="ln" data-n="44">                       used - before[t-&gt;xTaskNumber]);</span><span class="ln" data-n="45">            before[t-&gt;xTaskNumber] = used;</span></pre></figure>
 
 <h2 id="s6">6.6　怎麼重現這一章</h2>
 <p>這一章停在第 6 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
@@ -357,6 +361,7 @@ scripts/test_all.sh</pre></div>
 <div><h4>在中斷裡出事，卻怪罪 task</h4><p><strong>原因</strong>：核心的「目前 task」在中斷裡仍然有值，但那只是剛好被打斷的人。</p><p><strong>做法</strong>：先看 IPSR 暫存器。不是 0 就是在中斷裡，數字減 16 是中斷編號。</p></div>
 <div><h4>把大陣列放在 task 的 stack 上</h4><p><strong>後果</strong>：平常沒事，走到那個函式才溢位。</p><p><strong>做法</strong>：改成 <code>static</code>。這個 repo 超過 128 bytes 就編不過。</p></div>
 <div><h4>看到 stack 餘裕很多，就把 stack 縮小</h4><p><strong>原因</strong>：那是走過的路徑中的最低紀錄。QEMU 裡沒發生的事，板子上可能會發生。</p><p><strong>做法</strong>：留餘裕，等第 9 步在板子上量過再說。</p></div>
+<div><h4>故障處理本身沒有測過</h4><p><strong>後果</strong>：真的出事時才發現它送不出訊息。我們自審時就抓到一個：stack 快用完的 task 一 assert，整份報告都不見。</p><p><strong>做法</strong>：故意在最糟的狀況下觸發，例如 6.1 節的 <code>low_stack</code>。</p></div>
 <div><h4>只有「會通過」的測試</h4><p><strong>原因</strong>：拿掉護欄也通過的話，代表測試根本沒在測護欄。</p><p><strong>做法</strong>：像 6.1 節那樣，每道防線都留一個拿掉它的對照組。</p></div>
 </div>
 

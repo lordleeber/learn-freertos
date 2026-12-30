@@ -9,6 +9,7 @@ scripts/setup.sh       # 第一次，或換了釘住的版本之後
 scripts/test_all.sh    # 編 host、qemu、blackpill，跑全部 [PC] 測試；送 PR 前一定要過
 scripts/sim_test.sh    # 只跑裸機基線，紀錄在 build/sim/
 scripts/rtos_test.sh   # 只跑 FreeRTOS 韌體，紀錄在 build/sim-rtos/
+scripts/baseline_test.sh  # 三份基線（裸機、FreeRTOS、按鍵）同時跑
 scripts/button_test.sh # 從模擬器外部按 100 次（含抖動），紀錄在 build/sim-btn/
 scripts/build_book.py  # 改了 docs/_src/ 之後重建教學頁；--check 只核對
 ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試

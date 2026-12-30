@@ -21,7 +21,7 @@ static const char *owner(bool uses_psp)
     return uses_psp ? pcTaskGetName(NULL) : "main";
 }
 
-/* 現在這一刻用的是不是 task 的 stack。在中斷裡一定是否 */
+/* 現在這一刻用的是不是 task 的 stack。在中斷裡一定是 false */
 static bool on_task_stack(void)
 {
     return (__get_CONTROL() & CONTROL_SPSEL_Msk) != 0u;
