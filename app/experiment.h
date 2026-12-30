@@ -46,6 +46,12 @@
 #define BUTTON_IRQ_CHECK_PENDING 1
 #endif
 
+/* 按鍵的訊息怎麼從中斷和 timer 交給 button task，見 app/link.c。
+ * 0：queue，每一筆都留著。1：task notification，只記得最新的一筆 */
+#ifndef BUTTON_NOTIFY
+#define BUTTON_NOTIFY 0
+#endif
+
 /* 按鍵的 queue 有幾格。平常只會用到 1～2 格 */
 #ifndef BUTTON_QUEUE_LEN
 #define BUTTON_QUEUE_LEN 8

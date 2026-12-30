@@ -140,6 +140,10 @@ class Buttons(unittest.TestCase):
                       (300, "BTN", 1), (321, "BTN", 0), (505, "BTN", 1), (521, "BTN", 0))
         self.assertTrue(any("多出" in e for e in r.errors))
 
+    def test_release_that_never_comes_fails(self):
+        r = self.run_((105, "BTN", 1), (121, "BTN", 0), (300, "BTN", 1), (321, "BTN", 0), (505, "BTN", 1))
+        self.assertTrue(any("沒有回報放開" in e for e in r.errors))
+
     def test_one_press_counted_twice_fails(self):
         r = self.run_((105, "BTN", 1), (110, "BTN", 0), (112, "BTN", 1), (121, "BTN", 0),
                       (300, "BTN", 1), (321, "BTN", 0), (505, "BTN", 1), (521, "BTN", 0))
@@ -564,6 +568,44 @@ class Inversion(unittest.TestCase):
         lucky.insert(5, lucky.pop(2))
         lucky = [(200 + i, *e[1:]) for i, e in enumerate(lucky)]
         self.assertTrue(any("沒有撞在一起" in e for e in self.run_(lucky, inversion="no").errors))
+
+
+class Burst(unittest.TestCase):
+    """每一批送 5 筆。queue 要一筆不少；notification 會少，但最新的一定在。"""
+
+    @staticmethod
+    def batch(t, first, got):
+        return [(t, "ITEM", got[0]), (t + 4, "BURST", first, first + 4), *((t + 5, "ITEM", n) for n in got[1:])]
+
+    def run_(self, burst, *batches):
+        # 最後一批不算，所以補一批空的
+        return cl.check(log(BOOT, *(e for b in batches for e in b), (900, "BURST", 90, 94)), burst=burst)
+
+    def test_all_received(self):
+        r = self.run_("all", self.batch(100, 0, [0, 1, 2, 3, 4]), self.batch(200, 5, [5, 6, 7, 8, 9]))
+        self.assertEqual((r.errors, r.sent, r.got), ([], 10, 10))
+
+    def test_missing_item_fails_when_all_are_expected(self):
+        r = self.run_("all", self.batch(100, 0, [0, 1, 3, 4]))
+        self.assertTrue(any("遺失 [2]" in e for e in r.errors))
+
+    def test_newest_survives(self):
+        r = self.run_("newest", self.batch(100, 0, [0, 3, 4]), self.batch(200, 5, [5, 8, 9]))
+        self.assertEqual((r.errors, r.sent, r.got), ([], 10, 6))
+
+    def test_newest_missing_fails(self):
+        self.assertTrue(any("最新的" in e for e in self.run_("newest", self.batch(100, 0, [0, 3])).errors))
+
+    def test_nothing_lost_fails_when_loss_is_expected(self):
+        self.assertTrue(any("沒測到" in e for e in self.run_("newest", self.batch(100, 0, [0, 1, 2, 3, 4])).errors))
+
+    def test_wrong_order_or_duplicate_fails(self):
+        for got in ([0, 2, 1, 3, 4], [0, 1, 1, 2, 3, 4]):
+            with self.subTest(got):
+                self.assertTrue(any("順序" in e for e in self.run_("all", self.batch(100, 0, got)).errors))
+
+    def test_no_batches_fails(self):
+        self.assertTrue(cl.check(log(BOOT, (1, "BEAT", 0)), burst="all").errors)
 
 
 class Fpu(unittest.TestCase):
