@@ -27,6 +27,9 @@ ARGS = {
     "RSP": (NUMBER, ("OK", "UNKNOWN", "ARG", "LONG", "GARBLED", "OFF"), ("help", "stat", "led", "fault", "-"), NUMBER),
     "HELP": (None,), "RX": (NUMBER, NUMBER, NUMBER),
 }
+# ESP-IDF 的微秒計數從晶片開機就開始，毫秒數（tick）等排程器啟動才開始，實測差 17 ms。
+# 排程器啟動後，建立 task 的那個 task 做完就消失了，它用掉的時間也不在回報裡
+ESP_IDF_EARLY_MS = 50
 HELP_LINES = 4  # help 命令列出幾條命令
 
 # 每一種 FAULT 後面一定要跟著哪些細節
@@ -111,10 +114,14 @@ def _args_ok(r):
     return len(r.args) == len(allowed) and all(map(_arg_ok, r.args, allowed))
 
 
-def _check_stream(lines, res):
-    """檢查每一行與前後關係。只有內容合法的事件會放進 res.records，給後面的檢查用。"""
+def _check_stream(lines, res, esp_idf):
+    """檢查每一行與前後關係。只有內容合法的事件會放進 res.records，給後面的檢查用。
+
+    ESP32-C3 的晶片內建程式會先印幾行字，韌體關不掉。只略過第一行事件之前的，之後的雜訊仍然是錯誤。
+    """
+    first = next((i for i, line in enumerate(lines) if line.startswith("$")), 0) if esp_idf else 0
     prev = None
-    for n, line in enumerate(lines, 1):
+    for n, line in enumerate(lines[first:], first + 1):  # 行號照檔案裡的算
         try:
             r = parse_line(line)
         except BadLine as e:
@@ -426,7 +433,7 @@ def _check_halt(res, expect_assert, expect_fault):
         res.errors.append(f"停機之後沒有停住，又送了 {halt[last + 1]}")
 
 
-def _check_status(res, minimum):
+def _check_status(res, minimum, early_ms):
     """每次 STAT 後面跟著每個 task 一行。CPU 時間加起來要等於這段時間，stack 不能用完。"""
     current, reports = None, []
     for r in res.records:
@@ -447,15 +454,18 @@ def _check_status(res, minimum):
     for i, (stat, tasks) in enumerate(complete):
         window = int(stat.args[0])
         # 微秒來自 TIM5，毫秒來自 SysTick，兩個計時器要走得一樣快
+        early = early_ms if i == 0 else 0  # 只有第一次會多算
         elapsed = stat.ms - (complete[i - 1][0].ms if i else 0)
         # 時間戳記只到毫秒，頭尾各差不到 1 ms，所以很短的一段（連續兩次 stat 命令）至少容許 1.5 ms
-        if abs(window / 1000 - elapsed) > max(elapsed * 0.01, 1.5):
+        allowed = max(elapsed * 0.01, 1.5)
+        if not -allowed <= window / 1000 - elapsed <= allowed + early:
             res.errors.append(f"{stat.ms} ms 的狀態回報說這段是 {window} 微秒，時間戳記卻過了 {elapsed} ms")
         total = sum(int(t.args[2]) for t in tasks)
         res.heap_min = int(stat.args[3])
         # 核心在換 task 時才記帳，所以正在回報的這個 task，從醒來到讀計數的零點幾毫秒還沒記到它身上。
         # 平常一段是 5 秒，看不出來；stat 命令緊接著來時，一段可能只有幾毫秒
-        if not window or abs(total - window) > max(window * 0.01, 500):
+        allowed = max(window * 0.01, 500)
+        if not window or not -allowed <= window - total <= allowed + early * 1000:
             res.errors.append(f"{stat.ms} ms 時 CPU 使用率加起來是 {100 * total / max(window, 1):.1f}%，應為 100 ±1%")
         for t in tasks:
             name, left, us = t.args[0], int(t.args[1]), int(t.args[2])
@@ -565,15 +575,15 @@ def _check_fpu(res, minimum):
 def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=None, expect_assert=None, min_fpu=None,
           led_ms=None, late_in_work=False, count_ms=None, min_race=None,
           edges=None, expect_drops=False, expect_fault=None, min_status=None, inversion=None,
-          min_rounds=None, burst=None, commands=None, expect_lost=False):
+          min_rounds=None, burst=None, commands=None, expect_lost=False, esp_idf=False):
     res = Result()
-    _check_stream(lines, res)
+    _check_stream(lines, res, esp_idf)
     if not res.records:
         return res
     _check_alternates(res)
     _led_intervals(res)
     _check_halt(res, expect_assert, expect_fault)
-    _check_status(res, min_status)
+    _check_status(res, min_status, ESP_IDF_EARLY_MS if esp_idf else 0)
     _check_fpu(res, min_fpu)
     _check_race(res, min_race)
     _check_inversion(res, inversion, min_rounds)
@@ -602,7 +612,8 @@ def summary(res):
     for led, iv in sorted(res.led_intervals.items()):
         out.append(f"LED {led} 半週期 {len(iv)} 個：最小 {min(iv)}／中位 {statistics.median(iv):g}／最大 {max(iv)} ms")
     for led, (n, writes, late) in sorted(res.led_counts.items()):
-        out.append(f"LED {led} 應切換 {res.led_expected[led]} 次，紀錄 {n} 次，暫存器寫入 {writes} 次，最多晚 {late} ms")
+        out.append(f"LED {led} 應切換 {res.led_expected[led]} 次，紀錄 {n} 次，"
+                   + (f"暫存器寫入 {writes} 次，" if res.led_writes is not None else "") + f"最多晚 {late} ms")
     if res.beat_intervals:
         iv = res.beat_intervals
         out.append(f"心跳 {res.beats} 筆，間隔最小 {min(iv)}／中位 {statistics.median(iv):g}／最大 {max(iv)} ms")
@@ -656,6 +667,8 @@ def main():
     ap.add_argument("--expect-lost", action="store_true", help="命令故意送太快，一定要丟字，但不能執行錯的命令")
     ap.add_argument("--inversion", choices=("yes", "no"), help="優先權反轉的實驗：每一輪都要發生，或一輪都不能發生")
     ap.add_argument("--min-rounds", type=int, metavar="N", help="至少要有 N 輪")
+    ap.add_argument("--esp-idf", action="store_true",
+                    help="ESP32-C3 的韌體：BOOT 之前可以有晶片印的開機訊息，第一次狀態回報可以多算開機那一小段")
     a = ap.parse_args()
     lines = a.log.read_text("ascii", "replace").splitlines()
     presses = [tuple(p) for p in json.loads(a.presses.read_text())] if a.presses else None
@@ -664,7 +677,7 @@ def main():
                 a.led_ms, a.late_in_work, a.count_ms, a.min_race,
                 json.loads(a.edges.read_text()) if a.edges else None, a.expect_drops, a.expect_fault, a.min_status,
                 a.inversion, a.min_rounds, a.burst,
-                json.loads(a.commands.read_text()) if a.commands else None, a.expect_lost)
+                json.loads(a.commands.read_text()) if a.commands else None, a.expect_lost, a.esp_idf)
     print("\n".join(summary(res)))
     for e in res.errors:
         print(f"不通過：{e}")

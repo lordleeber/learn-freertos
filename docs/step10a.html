@@ -107,7 +107,7 @@ details p { margin: .6rem 0 0; }
 </head>
 <body>
 <div class="page">
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step08.html">← 第 8 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step08.html">← 第 8 步</a><a class="next" href="step15a.html">第 15a 步 →</a></nav>
 
 <span class="badge">Step 10a</span>
 <h1>讓電腦下命令，而且不會聽錯</h1>
@@ -355,7 +355,7 @@ scripts/test_all.sh</pre></div>
 <details><summary>掉了 30 個字，裡面有 3 個換行，電腦會少收到幾個回應？</summary><p>3 個。前後加起來本來是 4 條命令，現在合成一行，只回一個 <code>GARBLED</code>。所以電腦端不能只數回應的數目來對答案，要看內容。</p></details>
 <details><summary>led 命令為什麼要把「改頻率」和「回應」鎖在一起？</summary><p>按鍵也會改頻率。鎖在一起，<code>RATE</code> 和 <code>RSP</code> 之間就不會插進別的事件，電腦端才分得出這次是命令改的還是按鍵改的。</p></details>
 
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step08.html">← 第 8 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step08.html">← 第 8 步</a><a class="next" href="step15a.html">第 15a 步 →</a></nav>
 </div>
 <script>
 /* 模擬：command task 先被擋住，期間來了 n 個字，放得下的留著。之後它一口氣拿光，剩下的字都收得到 */

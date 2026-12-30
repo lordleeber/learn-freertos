@@ -2,7 +2,7 @@
 """從 --input（FIFO、序列埠或檔案）收 UART 輸出，寫出完整的行，直到事件時間到達 --until-ms 為止。
 有 --send 時，同時把命令送進 --to，全部收到回應之後再收 500 ms 才停。
 
-收到 FAULT 或 ASSERT 也會停：韌體停住之後時間不再走，等下去只會逾時。停之前多收半秒，
+收到 FAULT、ASSERT（ESP32-C3 是 CPU halted.）也會停：韌體停住之後時間不再走，等下去只會逾時。停之前多收半秒，
 如果韌體其實沒有停住，後面的事件會留在紀錄裡給 check_log.py 判定。
 
 --window N：送出去、還沒收到回應的命令，合計最多 N bytes。填韌體 stream buffer 的大小，它就不可能滿。
@@ -38,6 +38,8 @@ def tick(line):
 
 
 def is_halt(line):
+    if line.strip() == b"CPU halted.":  # ESP-IDF 出事時不用我們的格式，最後一行是這個
+        return True
     return fields(line)[2:3] in ([b"FAULT"], [b"ASSERT"])
 
 

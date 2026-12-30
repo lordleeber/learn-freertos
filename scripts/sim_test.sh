@@ -6,6 +6,9 @@
 #   有給時就照給的判定，不核對按鍵。LED 的暫存器寫入每次都核對。
 #
 # 環境變數（平常不必設）：
+#   SIM_BOARD     qemu（預設，STM32）或 esp32c3。esp32c3 一定要給 SIM_FIRMWARE、SIM_UNTIL_MS 與判定參數，
+#                 而且沒有按鍵，也不核對 LED 的暫存器寫入（那兩樣屬於 Step 15b）
+#   SIM_WATCHDOG  1：打開 ESP32-C3 的看門狗。預設關掉，和官方的 idf.py qemu 一樣
 #   SIM_FIRMWARE  要跑哪個 .bin，預設是裸機的 build/qemu/superloop.bin
 #   SIM_PRESSES   按幾次按鍵，預設 20
 #   SIM_FIRST_MS  第一次按下在第幾毫秒，預設 500。0 代表開機前就按著
@@ -23,14 +26,25 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+BOARD=${SIM_BOARD:-qemu}
 QEMU=$ROOT/.tools/qemu-arm/bin/qemu-system-arm
 FIRMWARE=${SIM_FIRMWARE:-$ROOT/build/qemu/superloop.bin}
 LIMIT=${SIM_LIMIT_S:-60}
 
+if [[ $BOARD == esp32c3 ]]; then
+    . "$ROOT/scripts/esp32c3_env.sh"
+    QEMU=$ESP_QEMU
+    [[ -n ${SIM_FIRMWARE:-} && -n ${SIM_UNTIL_MS:-} && $# -ge 2 && ${SIM_INJECT:-0} == 0 ]] ||
+        { echo "sim: esp32c3 要給 SIM_FIRMWARE、SIM_UNTIL_MS 與判定參數，而且不能注入按鍵" >&2; exit 1; }
+elif [[ $BOARD != qemu ]]; then
+    echo "sim: SIM_BOARD 要是 qemu 或 esp32c3，目前是「$BOARD」" >&2
+    exit 1
+fi
+
 # 少了 pgrep，下面的殘留檢查會變成永遠通過
 command -v pgrep >/dev/null || { echo "sim: 找不到 pgrep，請安裝 procps" >&2; exit 1; }
-[[ -x $QEMU ]] || { echo "sim: 找不到 QEMU，請先執行 scripts/setup.sh" >&2; exit 1; }
-[[ -f $FIRMWARE ]] || { echo "sim: 找不到 $FIRMWARE，請先編譯 qemu 韌體" >&2; exit 1; }
+[[ -x $QEMU ]] || { echo "sim: 找不到 QEMU，請先執行 scripts/setup.sh（ESP32-C3 是 scripts/setup_esp32c3.sh）" >&2; exit 1; }
+[[ -f $FIRMWARE ]] || { echo "sim: 找不到 $FIRMWARE，請先編譯 $BOARD 韌體" >&2; exit 1; }
 
 mkdir -p "${1:-$ROOT/build/sim}"
 OUT=$(cd "${1:-$ROOT/build/sim}" && pwd)
@@ -77,11 +91,29 @@ control=() send=()
 [[ ${SIM_INJECT:-0} == 0 ]] ||
     control=(-S -gdb "unix:$RUN/gdb,server=on,wait=off" -qtest "unix:$RUN/qtest,server=on,wait=off" -qtest-log /dev/null)
 
+if [[ $BOARD == esp32c3 ]]; then
+    # 晶片從 flash 開機，所以給它一整顆 flash 的內容。efuse 是晶片出廠時燒好的資料。
+    # 兩個 QEMU 都會寫回去，用複本才不會改到原檔
+    cp "$FIRMWARE" "$RUN/flash.bin"
+    cp "${FIRMWARE%/*}/efuse.bin" "$RUN/efuse.bin"
+    watchdog=true
+    [[ ${SIM_WATCHDOG:-0} == 0 ]] || watchdog=false
+    machine=(-M esp32c3 -nic none
+        -drive "file=$RUN/flash.bin,if=mtd,format=raw"
+        -drive "file=$RUN/efuse.bin,if=none,format=raw,id=efuse"
+        -global driver=nvram.esp32c3.efuse,property=drive,value=efuse
+        -global "driver=timer.esp32c3.timg,property=wdt_disable,value=$watchdog")
+    gpio=() format=(--esp-idf)
+else
+    machine=(-M olimex-stm32-h405 -kernel "$FIRMWARE" -device loader,file="$RUN/presses.hex")
+    gpio=(--gpio-log "$OUT/qemu.log") format=()
+fi
+
 # -icount：時間由執行的指令數換算，每次結果相同；sleep=off：閒置時直接跳到下一個中斷
 # 輸入用 <> 開（可讀也可寫），沒有人要送命令時才不會停在這裡等，也不會收到「輸入結束」
 # 外面包一層 timeout，就算這支腳本被 SIGKILL，QEMU 也會自己結束
 setsid timeout -k 2 "$((LIMIT + 5))" "$QEMU" \
-    -M olimex-stm32-h405 -kernel "$FIRMWARE" -device loader,file="$RUN/presses.hex" \
+    "${machine[@]}" \
     -icount shift=3,align=off,sleep=off \
     -display none -monitor none -serial stdio \
     -d "unimp,guest_errors${SIM_TRACE:+,$SIM_TRACE}" -D "$OUT/qemu.log" "${control[@]}" \
@@ -104,7 +136,7 @@ wait "$capture" || code=$?
 if ((code != 0)); then
     if ((code == 124)); then
         echo "sim: 逾時，$LIMIT 秒內沒有跑到 $UNTIL ms。已收到的部分判定如下：" >&2
-        { python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" || true; } | tail -n 10 >&2
+        { python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" "${format[@]}" || true; } | tail -n 10 >&2
     else
         echo "sim: UART 紀錄沒有收完（capture 結束碼 $code）" >&2
         cat "$OUT/qemu.stderr" >&2
@@ -112,4 +144,4 @@ if ((code != 0)); then
     exit 2
 fi
 
-python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" --gpio-log "$OUT/qemu.log" "${JUDGE[@]}"
+python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" "${format[@]}" "${gpio[@]}" "${JUDGE[@]}"

@@ -57,6 +57,28 @@ class Stream(unittest.TestCase):
         lines[1] = lines[1].replace("LED", "LEE")
         self.assertTrue(any("檢查碼" in e for e in self.errs(lines)))
 
+    def test_boot_text_is_skipped_only_when_told(self):
+        lines = ["ESP-ROM:esp32c3-api1-20210207", "", "entry 0x403ce000"] + log(BOOT, (200, "LED", 0, 1))
+        self.assertTrue(self.errs(lines))
+        self.assertEqual(self.errs(lines, esp_idf=True), [])
+        self.assertEqual(self.errs(lines[3:], esp_idf=True), [])  # 沒有開機訊息也可以
+
+    def test_boot_text_must_end_at_boot(self):
+        good = log(BOOT, (200, "LED", 0, 1), (400, "LED", 0, 0))
+        # BOOT 之後再出現的雜訊、少了 BOOT、BOOT 壞掉，都不能當成開機訊息放過
+        self.assertTrue(self.errs(["ESP-ROM", *good[:2], "abort() was called", good[2]], esp_idf=True))
+        self.assertTrue(self.errs(["ESP-ROM", *good[1:]], esp_idf=True))
+        self.assertTrue(self.errs(["ESP-ROM", good[0].replace("BOOT", "BOOX"), *good[1:]], esp_idf=True))
+        self.assertTrue(self.errs(["ESP-ROM"], esp_idf=True))
+
+    def test_line_numbers_count_the_boot_text(self):
+        errors = self.errs(["ESP-ROM", "entry", *log(BOOT), "abort()"], esp_idf=True)
+        self.assertTrue(any("第 4 行" in e for e in errors), errors)
+
+    def test_reboot_fails_with_boot_text(self):
+        once = ["ESP-ROM", *log(BOOT, (200, "LED", 0, 1))]
+        self.assertTrue(any("重啟" in e for e in self.errs(once + once, esp_idf=True)))
+
     def test_missing_seq_fails(self):
         lines = log(BOOT, (200, "LED", 0, 1), (400, "LED", 0, 0))
         del lines[1]
@@ -629,6 +651,18 @@ class Status(unittest.TestCase):
         self.assertEqual(self.run_(self.report(1000), short(1700)).errors, [])
         self.assertTrue(any("CPU" in e for e in self.run_(self.report(1000), short(1400)).errors))
         self.assertTrue(any("CPU" in e for e in self.run_(self.report(1000), short(2600)).errors))
+
+    def test_first_report_of_esp_idf_may_include_the_time_before_the_scheduler(self):
+        def short(ms, us, idle):
+            return [(ms, "STAT", us, 1, 8728, 8700), (ms, "TASK", "IDLE", 300, idle)]
+        first = short(6, 23250, 22600)
+        self.assertTrue(self.run_(first, self.report(1006)).errors)
+        self.assertEqual(self.run_(first, self.report(1006), esp_idf=True).errors, [])
+        # 只能多算，不能少算；差太多，或不是第一次，也不能放過
+        self.assertTrue(self.run_(short(1000, 945000, 945000), self.report(2000), esp_idf=True).errors)
+        self.assertTrue(self.run_(short(1000, 1000000, 1045000), self.report(2000), esp_idf=True).errors)
+        self.assertTrue(self.run_(short(6, 80000, 80000), self.report(1006), esp_idf=True).errors)
+        self.assertTrue(self.run_(self.report(1000), short(1006, 23250, 22600), esp_idf=True).errors)
 
     def test_no_stack_left_fails(self):
         self.assertTrue(any("stack" in e for e in self.run_(self.report(1000), self.report(2000, margin=0)).errors))
