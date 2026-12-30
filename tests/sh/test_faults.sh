@@ -45,8 +45,9 @@ for name in stack stack_skip heap cpu assert isr stack_hook; do
 done
 for name in stack_bare stack_skip_bare; do
     [[ $(<"$WORK/$name.code") != 0 ]] || fail "$name：沒有護欄也通過，代表護欄沒有作用"
-    last=$(tail -n 1 "$WORK/$name.sim/uart.log")
-    echo "$name（沒有護欄）：$(grep -E '^不通過|逾時' "$WORK/$name.out" | head -n 1)，最後一行是 $last"
+    # 2 是逾時：韌體停住了，卻什麼都沒說；1 是判定不通過：跑完了，沒有人發現出事
+    [[ $(<"$WORK/$name.code") == 2 ]] && what='沒有任何訊息就停了' || what='沒被發現，照常執行'
+    echo "$name（沒有護欄）：$what，最後一行是 $(tail -n 1 "$WORK/$name.sim/uart.log")"
 done
 
 # 回報的 PC 要真的指到出事的那個函式

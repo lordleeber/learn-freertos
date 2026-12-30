@@ -1,0 +1,26 @@
+stack：FAULT,STACK,culprit
+stack_skip：FAULT,STACK,culprit
+heap：FAULT,HEAP,culprit
+cpu：FAULT,CPU,culprit
+assert：FAULT,ASSERT,culprit
+isr：FAULT,ASSERT,isr22
+stack_hook：FAULT,STACK,culprit
+stack_bare（沒有護欄）：沒有任何訊息就停了，最後一行是 $12,1000,LED,0,1*4E
+stack_skip_bare（沒有護欄）：沒被發現，照常執行，最後一行是 $26,2000,LED,0,0*4B
+cpu：PC 0800070e 在 culprit_task()
+== stack
+$13,1000,FAULT,STACK,culprit*62
+$14,1000,REGS,00000000,00000000*07
+$15,1000,FSR,00000092,40000000,20000478*68
+== stack_skip
+$13,1000,FAULT,STACK,culprit*62
+$14,1000,REGS,00000000,00000000*07
+$15,1000,FSR,00000092,40000000,2000044c*30
+== cpu
+$13,1000,FAULT,CPU,culprit*6A
+$14,1000,REGS,0800070e,080022d5*04
+$15,1000,FSR,00008200,40000000,30000000*63
+== heap
+$13,1000,FAULT,HEAP,culprit*30
+$14,1000,HEAP,6400,6400*18
+區域變數 400 bytes 的函式：編譯時就擋下

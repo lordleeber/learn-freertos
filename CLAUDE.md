@@ -25,6 +25,8 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - stack 大小一律寫 `STACK_BYTES(byte 數)`，`tests/py/test_stack_units.py` 會檢查。
 - `event_emit()` 可以從任何 task 呼叫，不能在中斷裡呼叫。
 - task 的優先權集中在 `app/app_tasks.h`；對照組的開關集中在 `app/experiment.h`，預設值就是主程式，測試用 `EXTRA_DEFINES` 一次改一個。
+- 出事一律走 `app/fault.c`，直接輪詢 UART，不能用 queue、不能等鎖。`app/fault_trigger.c` 只給測試用。
+- 一個函式的區域變數不能超過 128 bytes（`board/stack_guard.h` 的護欄大小），編譯時會擋。大的陣列用 `static`。
 - 改 UART 格式時，先改 `docs/protocol.md` 和測試，再改 `app/proto.c` 與 `scripts/check_log.py`。
 - 測試先寫，而且要看它紅過一次。
 - `docs/baseline.md` 只能往後加，不改舊數字。
@@ -48,7 +50,7 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 
 - 這塊板子的 loader 不收二進位檔（QEMU 把 `ram_size` 設成 0），要用 Intel HEX。
 - 載入 `.elf` 會在紀錄裡留下一堆 `rejected` 的 flash 寫入，改載 `.bin`。
-- 按鍵邊緣從外部注入：`sim_test.sh` 設 `SIM_INJECT=1`，由 `scripts/inject_edges.py` 做。它借用 TIM4 當鬧鐘，所以韌體不能用 TIM4。EXTI 兩種邊緣都會進中斷，ISR 要檢查 `EXTI->PR`。
+- 按鍵邊緣從外部注入：`sim_test.sh` 設 `SIM_INJECT=1`，由 `scripts/inject_edges.py` 做。它借用 TIM4 當鬧鐘，所以韌體不能用 TIM4；TIM5 是量 CPU 使用率的微秒計數。EXTI 兩種邊緣都會進中斷，ISR 要檢查 `EXTI->PR`。
 - 想看每一次進中斷，設 `SIM_TRACE=int`，紀錄在該次輸出目錄的 `qemu.log`。輸出很大，要先過濾再看。
 - 計時器模型和真的晶片不同：`CNT` 不會在 `ARR` 歸零，計數頻率固定 1 GHz。
 - 核心有沒有真的在切換 task，看 `-d int`：例外 11 是 SVC、14 是 PendSV、15 是 SysTick。

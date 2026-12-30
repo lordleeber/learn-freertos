@@ -4,7 +4,7 @@
 
 - 規劃方法：[`project-bootstrap`](https://github.com/poyilee1030/mySkills/blob/main/project-bootstrap/SKILL.md)。step-1 合併之後，每一步用 [`step-execution`](https://github.com/poyilee1030/mySkills/blob/main/step-execution/SKILL.md) 執行。
 - 本文版本與相容性的查證日期：**2026-12-30**，來源編號 `[n]` 對應文末「查證來源」。
-- **目前進度：Step 1、Step 3～5 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
+- **目前進度：Step 1、Step 3～6 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
 - 2026-12-30 改版：主板由 STM32F103C8T6 換成 Black Pill，模擬器由 Renode 換成 QEMU，並多了一步「上板總驗」（Step 9），理由見第 7 節 D6～D8。
 
 ## 1. 專案目標
@@ -338,16 +338,22 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 **目標**：stack 溢位、記憶體不足、非法存取發生時，PC 端都能收到原因，而不是只看到當機。
 
-- [ ] stack 溢位 hook、malloc 失敗 hook、HardFault handler（印出 PC、LR、故障狀態暫存器）。Step 3 已有最簡單的溢位 hook，只會停在 assert，不會說是哪個 task
-- [ ] 處理溢位檢查的兩個盲點（Step 3 實測）：溢位跳過最末端 16 bytes 時抓不到；第一個建立的 task 緊鄰核心變數，溢位會先弄壞核心，hook 來不及執行
-- [ ] 故障輸出用輪詢方式直接寫 UART，不依賴核心
-- [ ] 狀態回報：每個 task 的 stack 餘裕、CPU 使用率、heap 歷史最低剩餘
-- [ ] 每種故障一個測試用的觸發方式，正式版編譯時關掉
+- [x] stack 溢位 hook、malloc 失敗 hook、HardFault handler（印出 PC、LR、故障狀態暫存器）。Step 3 已有最簡單的溢位 hook，只會停在 assert，不會說是哪個 task
+- [x] 處理溢位檢查的兩個盲點（Step 3 實測）：溢位跳過最末端 16 bytes 時抓不到；第一個建立的 task 緊鄰核心變數，溢位會先弄壞核心，hook 來不及執行
+- [x] 故障輸出用輪詢方式直接寫 UART，不依賴核心
+- [x] 狀態回報：每個 task 的 stack 餘裕、CPU 使用率、heap 歷史最低剩餘
+- [x] 每種故障一個測試用的觸發方式，正式版編譯時關掉
 
 **驗收**
 
 - [PC] 逐一觸發溢位、malloc 失敗、讀取非法位址、assert，`check_log.py` 四次都辨識出正確的種類與 task 名稱。
 - [PC] 狀態回報的 CPU 使用率總和為 100% ±1%。這個數字在 QEMU 只驗算法，實際值看 Step 9。
+
+**現況**：以上 [PC] 驗收在雲端的 QEMU 通過，數字在 [`docs/baseline.md`](docs/baseline.md)，教學頁是 [`docs/step06.html`](docs/step06.html)。實作時的決定：
+
+- **兩個盲點用 MPU 護欄處理**（D13）。溢位的第一次寫入就會停下，不必等到換 task。
+- 第五種情況也一併處理：在中斷裡出事時，回報的是哪個中斷，不怪罪剛好被打斷的 task。
+- stack 溢位時**拿不到是哪一行**，因為連存暫存器的空間都沒有了；只知道是哪個 task。讀取非法位址則可以查到函式。
 
 ### Step 7：重現並修好優先權反轉
 
@@ -391,7 +397,7 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - [板] Step 4：TIM2 擷取 PB0（LED 1），連續 500 個半週期都在 700 ms ±1% 內。
 - [板] Step 5：TIM3 送 1,000 個有效脈波，PC 端收到 1,000 筆，遺失 0；與 Step 2 的裸機遺失率並列。
 - [板] Step 5：「按鍵邊緣到事件進入處理 task」的最大時間（不含去彈跳）小於 Step 2 裸機的最大值；門檻實測後回填。
-- [板] Step 6：四種故障都辨識正確；連跑 10 分鐘，CPU 使用率總和 100% ±1%。
+- [板] Step 6：四種故障都辨識正確（含 stack 溢位時護欄在真的 CPU 上也會停下，QEMU 只是模型）；連跑 10 分鐘，CPU 使用率總和 100% ±1%。
 - [板] Step 7：中優先權工作量加到 4 倍時，mutex 版本的等待時間維持在臨界區長度的固定範圍內；門檻實測後回填。
 - [板] Step 8：兩個版本各送 1,000 個脈波，列出反應時間的最小／中位／最大值。
 
@@ -518,6 +524,8 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - **D11 多個 task 共用 UART：送一行的期間暫停排程器。** 不關中斷，因為板子送一行約 2 ms，會漏掉 SysTick；也還不用 mutex，那是 Step 7 的主題。代價是要切換 LED 時，得先等別人送完手上那一行；兩個 LED 同時到期時，後做的還要多等先做的那一行。照 115200 計算，板子上最多可能晚約 4 ms，超過 Step 9 的容差。Step 7 改成由單一 task 送之後，這個等待會消失，所以 Step 9 要用 Step 7 之後的韌體量。
 
 - **D12 去彈跳由中斷啟動、software timer 取樣，連續 5 次（5 ms）相同才承認。** 不在中斷裡去彈跳，因為中斷不能等；也不一直輪詢，沒有人按的時候 timer 是停的。代價是按著不放的期間每 1 ms 要醒來取樣一次。timer task 的優先權必須高於按鍵 task，否則「停止取樣」與「開始取樣」兩個命令會排錯順序，`app/button.c` 有編譯期檢查。
+
+- **D13 stack 溢位用 MPU 擋，不只靠核心的檢查。** 核心只在換 task 時看最末端 16 bytes，跳過那一段或先弄壞核心都抓不到（Step 3 實測）。改成每次換 task 時，把新 task 的 stack 最低 128 bytes 設成唯讀。代價是每個 task 少 128～255 bytes 可用，而且每次換 task 多寫一個暫存器。單一函式的區域變數限制在 128 bytes 以內，由編譯選項檢查，否則一個函式就能整個跨過護欄。第三方程式庫不受這個檢查管，之後加入時要另外看。
 
 ### 後備方案
 
