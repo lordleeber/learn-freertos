@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>第 10a 步：讓電腦下命令，而且不會聽錯</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+TC:wght@400;500;700&amp;display=swap">
+<style>
+/* 全書共用的樣式。只做暗色：黑色電路板、鍍金焊盤、藍色 LED。
+   顏色＝誰在執行，每一章都一樣：
+     --app 我們寫的程式   --ker FreeRTOS 核心   --hw 硬體   --pc 電腦端（腳本、QEMU） */
+:root {
+  color-scheme: dark;
+  --bg: #0f1113; --panel: #171a1d; --panel-2: #1e2226; --line: #2f353b;
+  --fg: #dfe4e8; --muted: #9aa4ad; --strong: #f5f7f8;
+  --app: #7fd1a0; --ker: #6cb6ff; --hw: #dfb765; --pc: #c9a7ff;
+  --ok: #7fd1a0; --bad: #ff8a80; --term: #f0d58c;
+  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "WenQuanYi Zen Hei", sans-serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16.5px/1.8 var(--sans); }
+.page { max-width: 67.5rem; margin: 0 auto; padding: 1.25rem; }
+a { color: var(--ker); }
+h1 { margin: .3rem 0 .8rem; font-size: 2.4rem; line-height: 1.25; color: var(--strong); }
+h2 { margin: 4rem 0 1rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: 1.65rem; line-height: 1.4; color: var(--strong); }
+h3 { margin: 2.2rem 0 .7rem; font-size: 1.18rem; line-height: 1.5; color: var(--strong); }
+p, ul, ol { margin: 0 0 1rem; }
+li { margin-bottom: .35rem; }
+strong { color: var(--strong); }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .term { color: var(--term); }
+code, pre { font-family: var(--mono); font-variant-ligatures: none; }
+code { font-size: .87em; background: var(--panel-2); padding: .1em .35em; border-radius: 4px; }
+pre { margin: 0; overflow-x: auto; font-size: .84rem; line-height: 1.65; }
+
+/* 導覽列與章首 */
+nav.chap { display: flex; gap: 1.5rem; padding: .6rem 0; font-size: .92rem; }
+nav.chap .next { margin-left: auto; }
+nav.chap .off { color: var(--muted); }
+.badge { display: inline-block; padding: .1rem .7rem; border-radius: 4px; background: var(--hw); color: #17120a; font-weight: 700; }
+.lead { font-size: 1.12rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.legend li { margin: 0; }
+.legend li::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; border-radius: 2px; background: var(--c); }
+
+/* 表格、卡片、說明框 */
+table { width: 100%; margin: 0 0 1.4rem; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: .55rem .8rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; background: var(--panel); }
+td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.new { color: var(--app); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin: 0 0 1.4rem; }
+.cards > div, .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.cards h4, .box h4 { margin: 0 0 .5rem; font-size: 1.03rem; color: var(--strong); }
+.cards > div > :last-child, .box > :last-child { margin-bottom: 0; }
+.box { margin: 0 0 1.4rem; }
+.box table { margin-top: .6rem; }
+
+/* 指令、輸出、節錄：三種要一眼分得出來 */
+.cmd, .out, figure { margin: 0 0 1.4rem; }
+.cmd > p, .out > p, .code > .cap { margin: 0; padding: .35rem .9rem; font-size: .84rem; color: var(--muted); }
+.cmd { background: #14211a; border-left: 4px solid var(--app); border-radius: 0 8px 8px 0; }
+.cmd > p { color: var(--app); }
+.cmd pre { padding: 0 .9rem .8rem; }
+.out { background: #0a0b0c; border: 1px solid var(--line); border-radius: 8px; }
+.out pre { padding: 0 .9rem .8rem; color: #c4ccd3; }
+.mk { color: var(--term); font-weight: 400; }
+ol.notes { list-style: none; padding: 0; }
+.code { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.code > .cap { background: var(--panel-2); }
+.code > .cap b { color: var(--fg); font-family: var(--mono); font-weight: 500; margin-right: .6em; }
+.code pre { padding: .6rem 0; }
+.ln { display: block; padding: 0 .9rem 0 4.2rem; min-height: 1.65em; min-width: max-content; }
+.ln::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-left: -3.7rem; margin-right: 1.1rem; text-align: right; color: #66707a; user-select: none; }
+.ln.hl { background: #29303a; box-shadow: inset 4px 0 0 var(--ker); }
+.code i { font-style: normal; }
+.cmt { color: #93a18f; } .str { color: #e6b98a; } .pre, .kw { color: #8fc1ff; } .num { color: #d9c08a; } .type { color: #86d3cd; }
+
+/* 手繪圖。class 名稱是 check_book.py 認得的那一組 */
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1rem .8rem; }
+.fig svg { display: block; width: 100%; height: auto; }
+.fig figcaption { margin-top: .6rem; font-size: .93rem; color: var(--muted); }
+.fig svg text { font-family: var(--sans); font-variant-ligatures: none; }
+.s-lbl { fill: var(--fg); font-size: 13px; }
+.s-sm { fill: var(--muted); font-size: 11.5px; }
+.fig svg .s-mono { fill: var(--muted); font-size: 11.5px; font-family: var(--mono); }
+.fig svg .s-key { fill: var(--fg); font-size: 12.5px; font-family: var(--mono); }
+.s-box { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
+.s-app { stroke: var(--app); } .s-ker { stroke: var(--ker); } .s-hw { stroke: var(--hw); } .s-pc { stroke: var(--pc); }
+.f-app { fill: var(--app); } .f-ker { fill: var(--ker); } .f-hw { fill: var(--hw); } .f-pc { fill: var(--pc); } .f-bad { fill: var(--bad); }
+.arr { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+.fig svg a:hover rect { fill: #2a3038; }
+
+/* 常見錯誤與自我測驗 */
+.errs { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+.errs > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.errs h4 { margin: 0 0 .5rem; color: var(--bad); font-size: 1rem; }
+.errs p { margin: 0 0 .5rem; font-size: .95rem; }
+details { margin: 0 0 .7rem; padding: .7rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+summary { cursor: pointer; color: var(--strong); }
+details p { margin: .6rem 0 0; }
+.wire { font-family: var(--mono); font-size: .95rem; line-height: 2; word-break: break-all; }
+.wire .lost { color: var(--bad); text-decoration: line-through; opacity: .75; }
+.sim-ctl { display: flex; flex-wrap: wrap; gap: .6rem 2rem; margin-bottom: .8rem; }
+</style>
+</head>
+<body>
+<div class="page">
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step08.html">← 第 8 步</a><span class="off next">下一章還沒寫 →</span></nav>
+
+<span class="badge">Step 10a</span>
+<h1>讓電腦下命令，而且不會聽錯</h1>
+<p class="lead">到第 8 步為止，韌體只會說，不會聽。這一步讓電腦從 UART 送命令過去，例如 <code>led 100</code>。難的不是看懂命令，而是<strong>字掉了的時候，不能把剩下的拼成另一條命令照做</strong>。</p>
+
+<table>
+<thead><tr><th>小節</th><th>檔案</th><th>做什麼</th></tr></thead>
+<tbody>
+<tr><td><a href="#s2">10.2</a></td><td class="new"><code>app/command.c</code>（新）</td><td>中斷收字、stream buffer、做命令的 task</td></tr>
+<tr><td><a href="#s3">10.3</a></td><td class="new"><code>app/cmdline.c</code>（新）</td><td>把一個一個的字湊成一行，再看懂它。純邏輯，可以在電腦上測</td></tr>
+<tr><td><a href="#s5">10.5</a></td><td><code>app/event_out_task.c</code></td><td>多了「緩衝區空一點再做」的等待</td></tr>
+<tr><td>—</td><td><code>app/status.c</code></td><td><code>stat</code> 命令可以叫它提早回報，用的是第 8 步的 task notification</td></tr>
+<tr><td>—</td><td><code>board/common/board.c</code></td><td>打開 UART 的接收與它的中斷</td></tr>
+<tr><td>—</td><td class="new"><code>scripts/commands.py</code>（新）</td><td>產生 1,000 條命令，並自己算出每一條應得的回應</td></tr>
+</tbody>
+</table>
+
+<div class="cards">
+<div><h4>一句話總結</h4><p>收字用 stream buffer；掉字的地方做記號，那一整行就不做。</p></div>
+<div><h4>這章的主角</h4><p><strong>stream buffer</strong>：FreeRTOS 內建的一種管子，放進去的是一串長短不一的字，不是一筆一筆固定大小的訊息。</p></div>
+<div><h4>這一步不做什麼</h4><p>不用 DMA。QEMU 沒有這個硬體，所以「板子上全速輸入也不掉字」要等第 10b 步。</p></div>
+</div>
+
+<p>圖上的顏色代表「誰在執行」：</p>
+<ul class="legend">
+<li style="--c:var(--app)">我們寫的程式</li>
+<li style="--c:var(--ker)">FreeRTOS 核心</li>
+<li style="--c:var(--hw)">硬體</li>
+<li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
+</ul>
+
+<h2 id="s1">10.1　送四條命令看看</h2>
+<h3>先跑一次</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu &gt;/dev/null &amp;&amp; cmake --build --preset qemu &gt;/dev/null
+mkdir -p build/lab
+scripts/commands.py --text help 'led 100' 'led 5' hepl --json build/lab/try.json
+SIM_FIRMWARE=build/qemu/rtos.bin SIM_COMMANDS=build/lab/try.json SIM_UNTIL_MS=0 \
+    scripts/sim_test.sh build/lab/try --beat-ms 500 | tail -1
+grep -E 'HELP|RSP|RATE|LED,0' build/lab/try/uart.log</pre></div>
+<div class="out"><p>實際輸出</p><pre>結果：通過
+$1,0,RSP,0,OK,help,0*45 <b class="mk">①</b>
+$2,0,HELP,help*2E
+$3,0,HELP,stat*2C
+$4,0,HELP,led &lt;20-10000&gt;*68
+$5,0,HELP,fault &lt;stack|heap|cpu|assert&gt;*1A <b class="mk">②</b>
+$6,0,RATE,0,100*05 <b class="mk">③</b>
+$7,0,RSP,1,OK,led,100*3F <b class="mk">④</b>
+$8,0,RSP,2,ARG,led,0*62 <b class="mk">⑤</b>
+$9,0,RSP,3,UNKNOWN,-,0*3E <b class="mk">⑥</b>
+$10,200,LED,0,1*7F <b class="mk">⑦</b>
+$11,300,LED,0,0*7E
+$14,400,LED,0,1*7D
+$15,500,LED,0,0*7C</pre></div>
+<p>每一行的格式在第 3 步就定好了：序號、毫秒、事件、內容。這裡只看事件名稱之後的部分：</p>
+<ol class="notes">
+<li><b class="mk">①</b> <code>RSP</code> 是回應（response）。第 0 條命令 <code>help</code>，結果 <code>OK</code>，後面四行 <code>HELP</code> 是它的內容。</li>
+<li><b class="mk">②</b> <code>led 100</code> 先真的改掉 LED 0 的頻率……</li>
+<li><b class="mk">③</b> ……才回應。順序很重要：看到 <code>OK</code> 的時候，事情已經做完了。</li>
+<li><b class="mk">④</b> <code>led 5</code> 太快，超出範圍，結果是 <code>ARG</code>（參數不對），LED 不受影響。</li>
+<li><b class="mk">⑤</b> 把 help 打錯成 <code>hepl</code>，結果是 <code>UNKNOWN</code>。<strong>看不懂就說看不懂</strong>，不猜。</li>
+<li><b class="mk">⑥</b> 第一次切換還是在 200 ms，因為 LED task 睡下去的時候，頻率還沒改。</li>
+<li><b class="mk">⑦</b> 從下一次開始就是 100 ms 一次。</li>
+</ol>
+<figure class="fig">
+<svg viewBox="0 0 900 232" role="img" aria-label="命令從電腦經過 USART1、中斷、stream buffer 到 command task，做完之後回應經過事件緩衝區與 log task 回到電腦"><defs><marker id="j1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs><rect x="14" y="20" width="148" height="62" rx="6" class="s-box s-pc"/><text class="s-lbl" x="88.0" y="45" text-anchor="middle">電腦</text><text class="s-sm" x="88.0" y="65" text-anchor="middle">led 100 加換行</text><rect x="194" y="20" width="148" height="62" rx="6" class="s-box s-hw"/><text class="s-lbl" x="268.0" y="45" text-anchor="middle">USART1</text><text class="s-sm" x="268.0" y="65" text-anchor="middle">收到一個字就喊一聲</text><a href="#s2"><rect x="374" y="20" width="148" height="62" rx="6" class="s-box s-app"/><text class="s-lbl" x="448.0" y="45" text-anchor="middle">USART1 中斷</text><text class="s-sm" x="448.0" y="65" text-anchor="middle">放進去，不等</text></a><a href="#s2"><rect x="554" y="20" width="148" height="62" rx="6" class="s-box s-ker"/><text class="s-lbl" x="628.0" y="45" text-anchor="middle">stream buffer</text><text class="s-sm" x="628.0" y="65" text-anchor="middle">128 bytes</text></a><a href="#s3"><rect x="734" y="20" width="148" height="62" rx="6" class="s-box s-app"/><text class="s-lbl" x="808.0" y="45" text-anchor="middle">command task</text><text class="s-sm" x="808.0" y="65" text-anchor="middle">湊成一行，看懂它</text></a><rect x="14" y="150" width="148" height="62" rx="6" class="s-box s-pc"/><text class="s-lbl" x="88.0" y="175" text-anchor="middle">電腦</text><text class="s-sm" x="88.0" y="195" text-anchor="middle">核對每一個回應</text><rect x="194" y="150" width="148" height="62" rx="6" class="s-box s-hw"/><text class="s-lbl" x="268.0" y="175" text-anchor="middle">USART1</text><text class="s-sm" x="268.0" y="195" text-anchor="middle">一次送一個字</text><rect x="374" y="150" width="148" height="62" rx="6" class="s-box s-app"/><text class="s-lbl" x="448.0" y="175" text-anchor="middle">log task</text><text class="s-sm" x="448.0" y="195" text-anchor="middle">慢慢送</text><a href="#s5"><rect x="554" y="150" width="148" height="62" rx="6" class="s-box s-app"/><text class="s-lbl" x="628.0" y="175" text-anchor="middle">事件緩衝區</text><text class="s-sm" x="628.0" y="195" text-anchor="middle">1,024 bytes</text></a><a href="#s1"><rect x="734" y="150" width="148" height="62" rx="6" class="s-box s-app"/><text class="s-lbl" x="808.0" y="175" text-anchor="middle">做事，再回應</text><text class="s-sm" x="808.0" y="195" text-anchor="middle">RATE、RSP</text></a><path class="arr" d="M164,51 L190,51" marker-end="url(#j1)"/><path class="arr" d="M344,51 L370,51" marker-end="url(#j1)"/><path class="arr" d="M524,51 L550,51" marker-end="url(#j1)"/><path class="arr" d="M704,51 L730,51" marker-end="url(#j1)"/><path class="arr" d="M808.0,84 L808.0,146" marker-end="url(#j1)"/><path class="arr" d="M732,181 L706,181" marker-end="url(#j1)"/><path class="arr" d="M552,181 L526,181" marker-end="url(#j1)"/><path class="arr" d="M372,181 L346,181" marker-end="url(#j1)"/><path class="arr" d="M192,181 L166,181" marker-end="url(#j1)"/></svg>
+<figcaption>圖 10.1　一條命令的來回。上排是進來，下排是出去；出去那一段是第 7 步做好的，這一步沒有改路線。</figcaption>
+</figure>
+
+<h2 id="s2">10.2　為什麼收字不用 queue</h2>
+<h3>先跑一次</h3>
+<p>這次送 1,000 條，有對的、打錯的、太長的，也有夾著怪字的：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>scripts/command_test.sh | tail -3</pre></div>
+<div class="out"><p>實際輸出</p><pre>命令 1000 條，回應 1000 個 <b class="mk">①</b>
+UART 收到 11440 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉或收壞 0 次 <b class="mk">②</b>
+結果：通過</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 每一條都有回應，而且內容和電腦端自己算的一樣。</li>
+<li><b class="mk">②</b> 11,440 個字，一個都沒丟。這個數字由韌體自己數，再和電腦端送出的數目核對。</li>
+</ol>
+<h3>stream buffer 和 queue 差在哪裡</h3>
+<table>
+<thead><tr><th></th><th>queue</th><th>stream buffer</th></tr></thead>
+<tbody>
+<tr><td>裡面是什麼</td><td>一筆一筆，每筆一樣大</td><td>一串字，沒有「一筆」的界線</td></tr>
+<tr><td>拿的時候</td><td>一次一筆</td><td>有多少拿多少，最多到你給的上限</td></tr>
+<tr><td>放 100 個字要進出幾次</td><td>放 100 次、拿 100 次</td><td>放 100 次，拿的次數看你多久來一次</td></tr>
+<tr><td>誰可以放、誰可以拿</td><td>都可以有很多個</td><td class="bad">只准一個放、一個拿</td></tr>
+</tbody>
+</table>
+<p>「只准一個」是它快的原因，也是最容易忘記的規定：核心不會幫你擋，兩個 task 同時放，內容就會壞掉。這裡放的只有中斷，拿的只有 command task，剛好符合。</p>
+<h3>中斷：放進去就走</h3>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/command.c:29–58</b> 每收到一個字執行一次</p><pre><span class="ln" data-n="29"><i class="cmt">/* 名稱由啟動檔的向量表規定。每收到一個字進來一次 */</i></span><span class="ln" data-n="30"><i class="kw">void</i> USART1_IRQHandler(<i class="kw">void</i>);</span><span class="ln" data-n="31"></span><span class="ln" data-n="32"><i class="kw">void</i> USART1_IRQHandler(<i class="kw">void</i>)</span><span class="ln" data-n="33">{</span><span class="ln" data-n="34">    <i class="kw">static</i> <i class="kw">bool</i> gap; <i class="cmt">/* 前面掉過字，還沒在 stream buffer 裡做記號 */</i></span><span class="ln" data-n="35">    <i class="type">BaseType_t</i> woken = pdFALSE;</span><span class="ln" data-n="36">    <i class="kw">bool</i> error;</span><span class="ln" data-n="37">    <i class="kw">char</i> pair[<i class="num">2</i>] = {CMDLINE_GAP, <i class="num">0</i>};</span><span class="ln" data-n="38"></span><span class="ln" data-n="39">    <i class="kw">if</i> (board_uart_get(&amp;pair[<i class="num">1</i>], &amp;error)) {</span><span class="ln" data-n="40">        <i class="cmt">/* 掉過字的話，記號要排在這個字前面。沒有記號，"led 2" 和後面的 "50" 會接成一條沒有人送過的命令 */</i></span><span class="ln" data-n="41">        <i class="type">size_t</i> first = gap &amp;&amp; RX_MARK_GAP ? <i class="num">0u</i> : <i class="num">1u</i>;</span><span class="ln" data-n="42">        <i class="type">size_t</i> n = <i class="kw">sizeof</i> pair - first;</span><span class="ln" data-n="43"></span><span class="ln" data-n="44">        s_received++;</span><span class="ln hl" data-n="45">        <i class="kw">if</i> (xStreamBufferSendFromISR(s_rx, &amp;pair[first], n, &amp;woken) == n) {</span><span class="ln" data-n="46">            gap = false;</span><span class="ln" data-n="47">        } <i class="kw">else</i> {</span><span class="ln" data-n="48">            <i class="cmt">/* 中斷裡不能等。只放得下記號時，字還是丟了；下次再放一個記號，多一個沒有害處 */</i></span><span class="ln hl" data-n="49">            s_dropped++;</span><span class="ln hl" data-n="50">            gap = true;</span><span class="ln" data-n="51">        }</span><span class="ln" data-n="52">    }</span><span class="ln" data-n="53">    <i class="kw">if</i> (error) { <i class="cmt">/* 不見的字排在剛剛那個字的後面 */</i></span><span class="ln" data-n="54">        s_errors++;</span><span class="ln hl" data-n="55">        gap = true;</span><span class="ln" data-n="56">    }</span><span class="ln" data-n="57">    portYIELD_FROM_ISR(woken);</span><span class="ln" data-n="58">}</span></pre></figure>
+<p>這裡最重要的是 <code>gap</code>，留到 <a href="#s4">10.4 節</a>說明。先看它的另一頭：</p>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/command.c:123–133</b> 收的人：一次拿一段，一個字一個字餵給解析器</p><pre><span class="ln hl" data-n="123">        <i class="type">size_t</i> got = xStreamBufferReceive(s_rx, chunk, <i class="kw">sizeof</i> chunk, portMAX_DELAY);</span><span class="ln" data-n="124"></span><span class="ln" data-n="125">        <i class="kw">for</i> (<i class="type">size_t</i> i = <i class="num">0</i>; i &lt; got; i++) {</span><span class="ln" data-n="126">            <i class="kw">if</i> (cmdline_feed(&amp;line, chunk[i], &amp;c)) {</span><span class="ln" data-n="127">                <i class="cmt">/* 回應比命令長，一直做下去會把送出的緩衝區塞滿、丟掉回應。寧可晚一點做 */</i></span><span class="ln hl" data-n="128">                log_wait_room();</span><span class="ln" data-n="129">                execute(n++, &amp;c);</span><span class="ln" data-n="130">            }</span><span class="ln" data-n="131">        }</span><span class="ln" data-n="132">    }</span><span class="ln" data-n="133">}</span></pre></figure>
+<p>沒有字的時候，<code>xStreamBufferReceive()</code> 會讓 command task 一直睡，不佔 CPU。來了一個字就醒，把目前有的全部拿走。一條命令被切成兩段拿到也沒關係，因為解析器記得上次停在哪裡。</p>
+
+<h2 id="s3">10.3　看懂一行字，而且不能被亂七八糟的輸入弄壞</h2>
+<h3>先跑一次</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset host &gt;/dev/null &amp;&amp; cmake --build --preset host &gt;/dev/null
+build/host/tests/test_cmdline | grep -E '亂數|random'</pre></div>
+<div class="out"><p>實際輸出</p><pre>100000 筆亂數：接受 16985，沒有這個命令 37937，參數不對 7884，太長 11916，有怪字 24274 <b class="mk">①</b>
+tests/unit/test_cmdline.c:278:test_100000_random_inputs:PASS</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 餵十萬筆亂數，五種結果都出現過。每一筆後面都接一條正確的 <code>led 777</code>，每次都收得到。</li>
+</ol>
+<p>這支程式在電腦上跑，編譯時打開了 AddressSanitizer：只要讀寫超出陣列一個 byte，它就當場停下來。所以「十萬筆都跑完」同時代表<strong>沒有一次越界</strong>。在板子上，同樣的錯誤可能只是安靜地改掉旁邊的變數。</p>
+<h3>一個字一個字收</h3>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/cmdline.c:122–148</b> 三種字：換行、怪字、一般的字</p><pre><span class="ln hl" data-n="122"><i class="kw">bool</i> cmdline_feed(<i class="kw">struct</i> cmdline *l, <i class="kw">char</i> c, <i class="kw">struct</i> command *out)</span><span class="ln hl" data-n="123">{</span><span class="ln hl" data-n="124">    <i class="kw">bool</i> complete = false;</span><span class="ln hl" data-n="125"></span><span class="ln hl" data-n="126">    <i class="kw">if</i> (c != '\n' &amp;&amp; c != '\r') {</span><span class="ln hl" data-n="127">        <i class="kw">if</i> (c &lt; ' ' || c &gt; '~') { <i class="cmt">/* 不管 char 有沒有正負號，0x80 以上的字都不在這個範圍裡 */</i></span><span class="ln hl" data-n="128">            l-&gt;garbled = true;</span><span class="ln hl" data-n="129">        } <i class="kw">else</i> <i class="kw">if</i> (l-&gt;len == CMDLINE_MAX) {</span><span class="ln hl" data-n="130">            l-&gt;too_long = true; <i class="cmt">/* 後面的字都丟掉，等到換行再一次回報 */</i></span><span class="ln hl" data-n="131">        } <i class="kw">else</i> {</span><span class="ln hl" data-n="132">            l-&gt;buf[l-&gt;len++] = c;</span><span class="ln hl" data-n="133">        }</span><span class="ln hl" data-n="134">        <i class="kw">return</i> false;</span><span class="ln hl" data-n="135">    }</span><span class="ln hl" data-n="136"></span><span class="ln hl" data-n="137">    l-&gt;buf[l-&gt;len] = '\<i class="num">0</i>';</span><span class="ln hl" data-n="138">    <i class="kw">if</i> (l-&gt;garbled || l-&gt;too_long) {</span><span class="ln hl" data-n="139">        *out = (<i class="kw">struct</i> command){l-&gt;garbled ? CMD_GARBLED : CMD_TOO_LONG, CMD_NONE, <i class="num">0</i>};</span><span class="ln hl" data-n="140">        complete = true;</span><span class="ln hl" data-n="141">    } <i class="kw">else</i> <i class="kw">if</i> (!only_spaces(l-&gt;buf)) {</span><span class="ln hl" data-n="142">        *out = parse(l-&gt;buf);</span><span class="ln hl" data-n="143">        complete = true;</span><span class="ln hl" data-n="144">    }</span><span class="ln hl" data-n="145">    l-&gt;len = <i class="num">0</i>;</span><span class="ln hl" data-n="146">    l-&gt;garbled = l-&gt;too_long = false;</span><span class="ln hl" data-n="147">    <i class="kw">return</i> complete;</span><span class="ln hl" data-n="148">}</span></pre></figure>
+<table>
+<thead><tr><th>情況</th><th>怎麼處理</th></tr></thead>
+<tbody>
+<tr><td>一行太長</td><td>不再往後寫，但記得「太長了」，等到換行才回報一次 <code>LONG</code></td></tr>
+<tr><td>有不該出現的字</td><td>整行不要，回報 <code>GARBLED</code></td></tr>
+<tr><td>只收到一半</td><td>等。沒有換行就不算一條命令</td></tr>
+<tr><td>空的一行</td><td>不理它，也不回應。所以 <code>\r\n</code> 兩個都當成換行也沒關係</td></tr>
+</tbody>
+</table>
+<h3>為什麼自己寫 parse_number()，不用 strtoul()</h3>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/cmdline.c:56–71</b> 只收數字，而且每加一位就檢查範圍</p><pre><span class="ln" data-n="56"><i class="kw">static</i> <i class="kw">bool</i> parse_number(<i class="kw">const</i> <i class="kw">char</i> *text, <i class="type">uint32_t</i> lowest, <i class="type">uint32_t</i> highest, <i class="type">uint32_t</i> *value)</span><span class="ln" data-n="57">{</span><span class="ln" data-n="58">    <i class="type">uint32_t</i> v = <i class="num">0</i>;</span><span class="ln" data-n="59"></span><span class="ln" data-n="60">    <i class="kw">for</i> (; *text != '\<i class="num">0</i>'; text++) {</span><span class="ln" data-n="61">        <i class="kw">if</i> (*text &lt; '<i class="num">0</i>' || *text &gt; '<i class="num">9</i>') {</span><span class="ln" data-n="62">            <i class="kw">return</i> false;</span><span class="ln" data-n="63">        }</span><span class="ln" data-n="64">        v = v * <i class="num">10u</i> + (<i class="type">uint32_t</i>)(*text - '<i class="num">0</i>');</span><span class="ln hl" data-n="65">        <i class="kw">if</i> (v &gt; highest) { <i class="cmt">/* 每加一位就檢查，所以 v 不可能大到繞回 0 */</i></span><span class="ln" data-n="66">            <i class="kw">return</i> false;</span><span class="ln" data-n="67">        }</span><span class="ln" data-n="68">    }</span><span class="ln" data-n="69">    *value = v;</span><span class="ln" data-n="70">    <i class="kw">return</i> v &gt;= lowest;</span><span class="ln" data-n="71">}</span></pre></figure>
+<table>
+<thead><tr><th>輸入</th><th>strtoul() 給你</th><th>這裡</th></tr></thead>
+<tbody>
+<tr><td><code>25x</code></td><td>25，剩下的要自己另外檢查</td><td class="ok">拒絕</td></tr>
+<tr><td><code>-5</code></td><td>一個很大的正數</td><td class="ok">拒絕</td></tr>
+<tr><td><code>4294967546</code></td><td>在這塊 CPU 上是最大值，要另外看 <code>errno</code></td><td class="ok">拒絕</td></tr>
+</tbody>
+</table>
+<p>最後一個數字是 2 的 32 次方加 250。如果先全部加完再檢查範圍，它會繞一圈變成 250，看起來完全正常。</p>
+
+<h2 id="s4">10.4　字掉了，為什麼不能只數一數</h2>
+<p>stream buffer 只有 128 bytes。拿的人來晚了，它就會滿；中斷不能等，放不進去的字只能丟掉。最直覺的做法是把丟掉的數目記下來。看看只這樣做會怎樣：</p>
+<h3>先跑一次</h3>
+<p>這個韌體故意拿掉記號、把 stream buffer 縮成 16 bytes，再讓一個比較急的工作常常擋住 command task。電腦送出的是 <code>led 1000</code>、<code>led 1001</code>、<code>led 1002</code>……，<strong>全部都是四位數</strong>：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake -S . -B build/lab/nomark -G Ninja -DBOARD=qemu -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/arm-none-eabi.cmake \
+    '-DEXTRA_DEFINES=RX_MARK_GAP=0;RX_BUF_BYTES=16;WORK_PRIO=(PRIO_COMMAND+1)' &gt;/dev/null
+cmake --build build/lab/nomark --target rtos &gt;/dev/null
+scripts/commands.py --flood --count 2000 --json build/lab/flood.json
+SIM_FIRMWARE=build/lab/nomark/rtos.bin SIM_COMMANDS=build/lab/flood.json SIM_WINDOW=0 SIM_UNTIL_MS=0 \
+    scripts/sim_test.sh build/lab/glue --beat-ms 500 | grep '^UART'
+grep -E 'RSP,[0-9]+,OK,led,[0-9]{1,3}\*' build/lab/glue/uart.log | sed -n 1,3p</pre></div>
+<div class="out"><p>實際輸出</p><pre>UART 收到 17997 bytes，stream buffer 滿丟掉 15627 bytes，硬體漏掉或收壞 0 次 <b class="mk">①</b>
+$40,5,RSP,24,OK,led,200*3D <b class="mk">②</b>
+$67,7,RSP,40,OK,led,49*07
+$71,8,RSP,42,OK,led,58*0D</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 丟了不少字，數得很清楚。</li>
+<li><b class="mk">②</b> 但是韌體<strong class="bad">執行了三位數的命令，還說 OK</strong>。沒有人送過它們。</li>
+</ol>
+<figure class="fig">
+<svg viewBox="0 0 900 262" role="img" aria-label="送出 led 1255 與 led 1256，中間十個字掉了。沒有記號時剩下的接成 led 256，有記號時整行被拒絕"><text class="s-lbl" x="14" y="46">電腦送出</text><rect x="170" y="26" width="34" height="30" rx="4" class="s-box s-pc"/><text class="s-key" x="187.0" y="46" text-anchor="middle">l</text><rect x="208" y="26" width="34" height="30" rx="4" class="s-box s-pc"/><text class="s-key" x="225.0" y="46" text-anchor="middle">e</text><rect x="246" y="26" width="34" height="30" rx="4" class="s-box s-pc"/><text class="s-key" x="263.0" y="46" text-anchor="middle">d</text><rect x="284" y="26" width="34" height="30" rx="4" class="s-box s-pc"/><text class="s-key" x="301.0" y="46" text-anchor="middle">␣</text><rect x="322" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="339.0" y="46" text-anchor="middle" style="fill:var(--bad)">1</text><rect x="360" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="377.0" y="46" text-anchor="middle" style="fill:var(--bad)">2</text><rect x="398" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="415.0" y="46" text-anchor="middle" style="fill:var(--bad)">5</text><rect x="436" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="453.0" y="46" text-anchor="middle" style="fill:var(--bad)">5</text><rect x="474" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="491.0" y="46" text-anchor="middle" style="fill:var(--bad)">↵</text><rect x="512" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="529.0" y="46" text-anchor="middle" style="fill:var(--bad)">l</text><rect x="550" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="567.0" y="46" text-anchor="middle" style="fill:var(--bad)">e</text><rect x="588" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="605.0" y="46" text-anchor="middle" style="fill:var(--bad)">d</text><rect x="626" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="643.0" y="46" text-anchor="middle" style="fill:var(--bad)">␣</text><rect x="664" y="26" width="34" height="30" rx="4" class="s-box s-pc" style="stroke:var(--bad);stroke-dasharray:4 3;opacity:.6"/><text class="s-key" x="681.0" y="46" text-anchor="middle" style="fill:var(--bad)">1</text><rect x="702" y="26" width="34" height="30" rx="4" class="s-box s-pc"/><text class="s-key" x="719.0" y="46" text-anchor="middle">2</text><rect x="740" y="26" width="34" height="30" rx="4" class="s-box s-pc"/><text class="s-key" x="757.0" y="46" text-anchor="middle">5</text><rect x="778" y="26" width="34" height="30" rx="4" class="s-box s-pc"/><text class="s-key" x="795.0" y="46" text-anchor="middle">6</text><rect x="816" y="26" width="34" height="30" rx="4" class="s-box s-pc"/><text class="s-key" x="833.0" y="46" text-anchor="middle">↵</text><text class="s-sm" x="322" y="78" style="fill:var(--bad)">虛線的十個字來的時候，stream buffer 是滿的</text><text class="s-lbl" x="14" y="140">沒有記號</text><rect x="170" y="120" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="187.0" y="140" text-anchor="middle">l</text><rect x="208" y="120" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="225.0" y="140" text-anchor="middle">e</text><rect x="246" y="120" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="263.0" y="140" text-anchor="middle">d</text><rect x="284" y="120" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="301.0" y="140" text-anchor="middle">␣</text><rect x="322" y="120" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="339.0" y="140" text-anchor="middle">2</text><rect x="360" y="120" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="377.0" y="140" text-anchor="middle">5</text><rect x="398" y="120" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="415.0" y="140" text-anchor="middle">6</text><rect x="436" y="120" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="453.0" y="140" text-anchor="middle">↵</text><text class="s-lbl" x="550" y="140" style="fill:var(--bad)">照做：LED 變成 256 ms，沒有人送過這條命令</text><text class="s-lbl" x="14" y="210">有記號</text><rect x="170" y="190" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="187.0" y="210" text-anchor="middle">l</text><rect x="208" y="190" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="225.0" y="210" text-anchor="middle">e</text><rect x="246" y="190" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="263.0" y="210" text-anchor="middle">d</text><rect x="284" y="190" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="301.0" y="210" text-anchor="middle">␣</text><rect x="322" y="190" width="34" height="30" rx="4" class="s-box s-app" style="stroke:var(--bad)"/><text class="s-key" x="339.0" y="210" text-anchor="middle" style="fill:var(--bad)">記</text><rect x="360" y="190" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="377.0" y="210" text-anchor="middle">2</text><rect x="398" y="190" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="415.0" y="210" text-anchor="middle">5</text><rect x="436" y="190" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="453.0" y="210" text-anchor="middle">6</text><rect x="474" y="190" width="34" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="491.0" y="210" text-anchor="middle">↵</text><text class="s-lbl" x="550" y="210" style="fill:var(--ok)">拒絕：GARBLED，等下一個換行再開始</text><text class="s-sm" x="170" y="246">↵ 是換行，␣ 是空白，「記」是中斷放進去的記號</text></svg>
+<figcaption>圖 10.2　示意：掉的字裡剛好有一個換行，前一條的開頭和後一條的結尾就接在一起。</figcaption>
+</figure>
+<p>LED 閃錯頻率沒什麼關係。如果命令是「馬達轉到 1256」，差別就很大了。所以中斷在丟過字之後，會先放一個記號，再放下一個字。記號是數值 0 的字，正常的命令裡不會有，解析器看到它就拒絕整行。</p>
+<h3>自己調調看</h3>
+<div class="box" id="gap">
+<div class="sim-ctl"><label>stream buffer：<input type="range" min="8" max="40" value="14" id="gap-b"> <b id="gap-bv">14</b> bytes</label>
+<label>command task 被擋住的期間，來了幾個字：<input type="range" min="8" max="40" value="24" id="gap-n"> <b id="gap-nv">24</b></label>
+<label><input type="checkbox" id="gap-m"> 掉字的地方放記號</label></div>
+<p>電腦送出的字，劃掉的是丟掉的（<code>↵</code> 是換行）：</p>
+<p class="wire" id="gap-w"></p>
+<table><thead><tr><th>韌體看到的一行</th><th>結果</th></tr></thead><tbody id="gap-r"></tbody></table>
+<p id="gap-msg" aria-live="polite">要開啟 JavaScript 才能操作。</p>
+</div>
+
+<h2 id="s5">10.5　回應比命令長，所以電腦不能一直送</h2>
+<h3>先跑一次</h3>
+<p>六種情境各跑一次，外加四種故意觸發的故障。大約要半分鐘：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>tests/sh/test_commands.sh</pre></div>
+<div class="out"><p>實際輸出</p><pre>== main
+命令 1000 條，回應 1000 個
+UART 收到 11440 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉或收壞 0 次
+== typed
+按鍵 60 次，收到 60 次，漏接 0 次 <b class="mk">①</b>
+命令 200 條，回應 200 個
+UART 收到 1990 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉或收壞 0 次
+== slow
+命令 1000 條，回應 1000 個 <b class="mk">②</b>
+UART 收到 11290 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉或收壞 0 次
+== greedy
+命令 1000 條，回應 49 個 <b class="mk">③</b>
+UART 收到 11290 bytes，stream buffer 滿丟掉 10567 bytes，硬體漏掉或收壞 0 次 <b class="mk">④</b>
+不通過：命令 'led 250                                                                \r\n' 的回應應該是 LONG,-,0，收到 GARBLED,-,0（9 ms）
+不通過：送了 1000 條命令，收到 49 個回應
+== flood
+命令 2000 條，回應 771 個
+UART 收到 17997 bytes，stream buffer 滿丟掉 10852 bytes，硬體漏掉或收壞 0 次 <b class="mk">⑤</b>
+== nomark
+命令 2000 條，回應 783 個
+UART 收到 17997 bytes，stream buffer 滿丟掉 10775 bytes，硬體漏掉或收壞 0 次
+不通過：執行了沒有送過（或順序不對）的命令：Record(seq=4, ms=1, evt='RSP', args=('1', 'OK', 'led', '100')) <b class="mk">⑥</b>
+不通過：1 ms 之前少了 4 條命令，卻沒有回報 GARBLED
+fault stack：FAULT,STACK,culprit <b class="mk">⑦</b>
+fault heap：FAULT,HEAP,culprit
+fault cpu：FAULT,CPU,culprit
+fault assert：FAULT,ASSERT,culprit</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 一邊送命令、一邊按 60 次按鍵，按鍵沒有少。</li>
+<li><b class="mk">②</b> 把 UART 調成和板子一樣慢，照規則等回應，1,000 條還是全部收到。</li>
+<li><b class="mk">③</b> 同樣慢，但不等回應、一口氣全部送出：<strong class="bad">1,000 條只剩幾十個回應</strong>。</li>
+<li><b class="mk">④</b> 它至少很誠實，說得出丟了一萬多個字。</li>
+<li><b class="mk">⑤</b> stream buffer 更小、送得更兇。丟了一大堆字，但沒有執行過沒送過的命令。</li>
+<li><b class="mk">⑥</b> 同上，拿掉記號，就是 10.4 節的情況。電腦端的判定抓得到。</li>
+<li><b class="mk">⑦</b> <code>fault</code> 命令讓韌體故意出事，用來測第 6 步的故障回報。正式的韌體沒有編進去，只會回答 <code>OFF</code>。</li>
+</ol>
+<p>問題出在長度。<code>led 100</code> 加換行是 8 個字，它換來的是 10.1 節的 ② 和 ③ 兩行，加起來 44 個字。跑久了，序號和毫秒的位數變多，還會更長。</p>
+<p>兩個方向的速度一樣，所以電腦用全速送，韌體怎麼樣都回不完。解法是兩邊各讓一步：</p>
+<div class="cards">
+<div><h4>電腦端：等回應</h4><p>送出去、還沒收到回應的命令，合計不超過 <strong>128 bytes</strong>。這正是 stream buffer 的大小，所以它<strong>不可能滿</strong>。</p></div>
+<div><h4>韌體：空一點再做</h4><p>command task 做下一條之前，先等送出的緩衝區空出四分之三，回應才不會放不下。狀態回報行數多，每一行都等。</p></div>
+</div>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/event_out_task.c:88–94</b> 不急的人才等。LED、按鍵、心跳不會呼叫它</p><pre><span class="ln" data-n="88"><i class="kw">void</i> log_wait_room(<i class="kw">void</i>)</span><span class="ln" data-n="89">{</span><span class="ln" data-n="90">    <i class="cmt">/* 1 ms 看一次就好：板子 1 ms 送 11.5 個字，剩下的四分之一夠 log task 忙 20 ms，不會讓 UART 空下來 */</i></span><span class="ln" data-n="91">    <i class="kw">while</i> (ring_used(&amp;s_ring) &gt; <i class="kw">sizeof</i> s_buf / <i class="num">4u</i>) {</span><span class="ln hl" data-n="92">        vTaskDelay(<i class="num">1</i>);</span><span class="ln" data-n="93">    }</span><span class="ln" data-n="94">}</span></pre></figure>
+<p>第 7 步說過「滿了就丟，不等」，這裡為什麼可以等？因為那條規則是給<strong>要準時的 task</strong>。命令晚 20 ms 做，沒有人看得出來；LED 晚 20 ms 就看得出來了。</p>
+
+<h2 id="s6">10.6　怎麼重現這一章</h2>
+<p>這一章停在第 10a 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout step-10a
+scripts/setup.sh
+scripts/test_all.sh</pre></div>
+<p>最後一行是 <code>test_all: 全部通過（只在電腦上，沒有碰到板子）</code> 就對了。看完用 <code>git checkout main</code> 切回來。</p>
+<table>
+<thead><tr><th>你看到的不一樣</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>丟掉幾個字、剩下幾個回應，數字和這裡不同</td><td>正常。命令什麼時候送到，看的是你的電腦當時多忙，每次都不一樣。重點是「照規則送的一定是 0」</td></tr>
+<tr><td>10.4 節一行三位數的命令都沒有</td><td>碰巧沒有接成合法的命令。再跑一次；接壞的那些會顯示成 <code>ARG</code></td></tr>
+<tr><td>亂數那一行的數字不同</td><td>不應該發生，亂數的起點是固定的。先確認切到了對的版本</td></tr>
+</tbody>
+</table>
+
+<h2 id="s7">10.7　常見錯誤</h2>
+<div class="errs">
+<div><h4>在中斷裡解析命令</h4><p><strong>後果</strong>：中斷變得很久，別的中斷都在等。</p><p><strong>做法</strong>：中斷只負責把字放進 stream buffer，其他都交給 task。</p></div>
+<div><h4>兩個 task 都往同一個 stream buffer 放</h4><p><strong>後果</strong>：內容偶爾壞掉，核心不會警告。</p><p><strong>做法</strong>：只留一個放的人，或改用 queue。</p></div>
+<div><h4>緩衝區滿了，只把計數加 1</h4><p><strong>後果</strong>：前後兩段接成別的命令。</p><p><strong>做法</strong>：在掉字的地方留記號，整行拒絕。</p></div>
+<div><h4>掉過字之後，馬上送一條重要的命令</h4><p><strong>後果</strong>：記號落在這一行，它也被拒絕。這是我們寫測試時踩到的。</p><p><strong>做法</strong>：先送一個空行，讓記號留在那裡。</p></div>
+<div><h4>用「幾條命令」限制送出的量</h4><p><strong>後果</strong>：一條 <code>help</code> 會回五行，四條就把 1 KB 塞滿。我們一開始這樣做，UART 一調慢就壞了。</p><p><strong>做法</strong>：用 bytes 算，而且不超過接收端的緩衝區。</p></div>
+<div><h4>先做完再檢查數字範圍</h4><p><strong>後果</strong>：超過 32 位元的數字繞一圈，變成看起來正常的小數字。</p><p><strong>做法</strong>：每加一位就檢查。</p></div>
+<div><h4>command task 用自己的 task notification 做別的事</h4><p><strong>後果</strong>：stream buffer 底下就是用收的人的 notification 來叫醒它，兩邊會互相干擾。</p><p><strong>做法</strong>：等 stream buffer 的 task，不要再拿同一格收別的通知。</p></div>
+</div>
+
+<h2 id="s8">10.8　小結與自我測驗</h2>
+<p>韌體現在聽得懂命令，聽不清楚的時候也會說。模擬器還留下三件事沒有回答：真的 UART 會不會漏字或收壞（模擬器的不會）、DMA 接收，以及電腦全速送一萬條的結果。它們在第 10b 步，要用到板子。</p>
+<p>下一步（Step 15a）先不等板子，把同一套程式搬到另一顆 CPU：ESP32-C3。</p>
+<details><summary>stream buffer 是 128 bytes，command task 最久可以多久不來拿？</summary><p>115200 每秒 11,520 個字，也就是 1 ms 約 11.5 個。128 ÷ 11.5 約 11 ms。照規則等回應的話，電腦在這之前就會停下來，所以永遠不會滿。</p></details>
+<details><summary>為什麼 stat 命令可以用 task notification，按鍵卻不行？</summary><p>stat 只是叫醒狀態回報的 task，連續叫三次、只做一次也沒關係。按鍵在乎每一次。這就是第 8 步的結論。</p></details>
+<details><summary>掉了 30 個字，裡面有 3 個換行，電腦會少收到幾個回應？</summary><p>3 個。前後加起來本來是 4 條命令，現在合成一行，只回一個 <code>GARBLED</code>。所以電腦端不能只數回應的數目來對答案，要看內容。</p></details>
+<details><summary>led 命令為什麼要把「改頻率」和「回應」鎖在一起？</summary><p>按鍵也會改頻率。鎖在一起，<code>RATE</code> 和 <code>RSP</code> 之間就不會插進別的事件，電腦端才分得出這次是命令改的還是按鍵改的。</p></details>
+
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step08.html">← 第 8 步</a><span class="off next">下一章還沒寫 →</span></nav>
+</div>
+<script>
+/* 模擬：command task 先被擋住，期間來了 n 個字，放得下的留著。之後它一口氣拿光，剩下的字都收得到 */
+(() => {
+  const $ = id => document.getElementById(id);
+  const TEXT = Array.from({ length: 8 }, (_, i) => `led ${1255 + i}\n`).join('');
+  const MARK = '\0';
+  function run(size, blocked, mark) {
+    const got = [], lost = new Set();
+    let used = 0, gap = false;
+    [...TEXT].forEach((c, i) => {
+      if (i === blocked) used = 0; // 終於輪到它，全部拿走
+      const need = gap && mark ? 2 : 1;
+      if (i < blocked && used + need > size) { lost.add(i); gap = true; return; }
+      if (gap && mark) got.push(MARK);
+      gap = false;
+      got.push(c);
+      used += need;
+    });
+    return { lost, lines: got.join('').split('\n').slice(0, -1) };
+  }
+  function judge(line, sent) {
+    if (line.includes(MARK)) return ['ok', '拒絕：GARBLED'];
+    const m = /^led (\d+)$/.exec(line), v = m ? Number(m[1]) : 0;
+    if (!/^led( |$)/.test(line)) return ['', '拒絕：UNKNOWN'];
+    if (v < 20 || v > 10000) return ['', '拒絕：ARG'];
+    return sent.has(line) ? ['', '照做'] : ['bad', '照做，但沒有人送過這條命令'];
+  }
+  function draw() {
+    const b = Number($('gap-b').value), n = Number($('gap-n').value), mark = $('gap-m').checked;
+    const { lost, lines } = run(b, n, mark), sent = new Set(TEXT.trim().split('\n'));
+    $('gap-bv').textContent = b;
+    $('gap-nv').textContent = n;
+    $('gap-w').replaceChildren(...[...TEXT].map((c, i) => {
+      const el = document.createElement('span');
+      el.textContent = c === '\n' ? '↵ ' : c;
+      el.className = lost.has(i) ? 'lost' : '';
+      return el;
+    }));
+    let wrong = 0;
+    $('gap-r').replaceChildren(...lines.map(line => {
+      const tr = document.createElement('tr'), [cls, text] = judge(line, sent);
+      wrong += cls === 'bad';
+      for (const [t, k] of [[line.replaceAll(MARK, '〔記號〕'), ''], [text, cls]]) {
+        const td = document.createElement('td');
+        td.textContent = t;
+        td.className = k;
+        tr.append(td);
+      }
+      return tr;
+    }));
+    $('gap-msg').textContent = `送出 ${sent.size} 條，丟了 ${lost.size} 個字，收到 ${lines.length} 行，執行了 ${wrong} 條沒有人送過的命令。`;
+  }
+  for (const id of ['gap-b', 'gap-n', 'gap-m']) $(id).addEventListener('input', draw);
+  draw();
+})();
+</script>
+</body>
+</html>

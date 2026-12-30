@@ -85,6 +85,14 @@ static void log_task(void *arg)
     }
 }
 
+void log_wait_room(void)
+{
+    /* 1 ms 看一次就好：板子 1 ms 送 11.5 個字，剩下的四分之一夠 log task 忙 20 ms，不會讓 UART 空下來 */
+    while (ring_used(&s_ring) > sizeof s_buf / 4u) {
+        vTaskDelay(1);
+    }
+}
+
 void log_start(void)
 {
     BaseType_t ok;

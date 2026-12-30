@@ -69,7 +69,7 @@ endfunction()
 add_firmware(superloop app/superloop.c app/event_out_direct.c board/common/time_systick.c)
 # 主角：後面的 step 都加在這個韌體上
 add_rtos_firmware(rtos app/rtos_main.c app/heartbeat.c app/blink.c app/button.c app/link.c app/debounce.c app/work.c
-                  app/status.c app/fault_trigger.c)
+                  app/status.c app/fault_trigger.c app/command.c app/cmdline.c)
 # 優先權反轉的實驗，和主角分開，才不會被別的 task 干擾。板子上也要跑，所以不放在 tests/
 add_rtos_firmware(inversion app/inversion.c)
 # 以下只給測試用

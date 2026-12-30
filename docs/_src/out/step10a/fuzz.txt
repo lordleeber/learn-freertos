@@ -1,0 +1,2 @@
+100000 筆亂數：接受 16985，沒有這個命令 37937，參數不對 7884，太長 11916，有怪字 24274
+tests/unit/test_cmdline.c:278:test_100000_random_inputs:PASS

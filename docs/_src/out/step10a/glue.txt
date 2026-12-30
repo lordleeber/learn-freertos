@@ -1,0 +1,4 @@
+UART 收到 17997 bytes，stream buffer 滿丟掉 15627 bytes，硬體漏掉或收壞 0 次
+$40,5,RSP,24,OK,led,200*3D
+$67,7,RSP,40,OK,led,49*07
+$71,8,RSP,42,OK,led,58*0D

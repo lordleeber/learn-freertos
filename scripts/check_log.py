@@ -24,7 +24,10 @@ ARGS = {
     "STAT": (NUMBER, NUMBER, NUMBER, NUMBER), "TASK": (None, NUMBER, NUMBER),
     "FAULT": (("ASSERT", "STACK", "HEAP", "CPU"), None), "REGS": (HEX32, HEX32), "FSR": (HEX32, HEX32, HEX32),
     "HEAP": (NUMBER, NUMBER), "BURST": (NUMBER, NUMBER), "ITEM": (NUMBER,), "STEP": (("low", "mid", "high"), ("WANT", "HOLD", "RUN", "DONE"), NUMBER),
+    "RSP": (NUMBER, ("OK", "UNKNOWN", "ARG", "LONG", "GARBLED", "OFF"), ("help", "stat", "led", "fault", "-"), NUMBER),
+    "HELP": (None,), "RX": (NUMBER, NUMBER, NUMBER),
 }
+HELP_LINES = 4  # help 命令列出幾條命令
 
 # 每一種 FAULT 後面一定要跟著哪些細節
 FAULT_DETAILS = {"ASSERT": ["ASSERT"], "STACK": ["REGS", "FSR"], "CPU": ["REGS", "FSR"], "HEAP": ["HEAP"]}
@@ -72,6 +75,9 @@ class Result:
     low_prio: set = field(default_factory=set)  # low 放開鎖之前的優先權
     sent: int = 0  # 連續送好幾筆的實驗：送出、收到幾筆
     got: int = 0
+    commands: int = 0  # PC 送了幾條命令（空行不算）
+    replies: int = 0  # 收到幾個回應
+    rx: tuple = None  # 最後一次回報的（收到, 丟掉, 硬體漏掉或收壞）
     exti: tuple = None  # 最後一次回報的（收下, 略過, 丟掉, 處理, 還在排隊）
     led_writes: list = None  # 模擬器記下的 LED 暫存器寫入 [(編號, 亮不亮)]，不含開機那兩次
     led_expected: dict = field(default_factory=dict)  # 編號 -> 應該切換幾次
@@ -275,19 +281,27 @@ def _check_led_schedule(res, half_ms, late_in_work, count_ms):
 
 
 def _check_rates(res, first_half):
-    """每次有效按下，LED 0 都要換一次頻率；沒按就不能換。"""
+    """每次有效按下，LED 0 都要換一次頻率。沒按就不能換，除非是 led 命令：它的回應一定緊接在 RATE 後面。"""
     waiting, half = False, str(first_half)
-    for r in res.records:
+    shared = False  # 上一次的 RATE 算在按鍵頭上，但也可能其實是命令造成的
+    for r, after in zip(res.records, [*res.records[1:], None]):
+        if r.evt == "RSP" and r.args[1:3] == ("OK", "led") and r.args[3] != half:
+            res.errors.append(f"led 命令說換好了，LED 頻率卻還是 {half}：{r}")
+        if r.evt == "RATE" and after and after.evt == "RSP" and after.args[1:] == ("OK", "led", r.args[1]):
+            # 按下剛好也要換成這個值的話，分不出是誰換的：命令要的值和目前一樣時，它不會送 RATE
+            shared = waiting and r.args[1] == ("100" if half == "200" else "200")
+            waiting, half = waiting and not shared, r.args[1]
+            continue
         if r.evt == "BTN" and r.args == ("1",):
             if waiting:
                 res.errors.append(f"按下之後沒有換 LED 頻率（{r.ms} ms 之前那一次）")
-            waiting = True
+            waiting, shared = True, False
         elif r.evt == "RATE":
-            if not waiting:
+            if not waiting and not shared:
                 res.errors.append(f"沒有按下卻換了 LED 頻率：{r}")
             elif r.args[1] == half:
                 res.errors.append(f"LED 頻率沒有真的改變：{r}")
-            waiting, half = False, r.args[1]
+            waiting, shared, half = False, False, r.args[1]
     if waiting:
         res.errors.append("最後一次按下之後沒有換 LED 頻率")
 
@@ -313,6 +327,62 @@ def _check_exti(res, edges, expect_drops):
         res.errors.append(f"queue 滿了，丟掉 {res.exti[2]} 個邊緣")
     if expect_drops and not res.exti[2]:
         res.errors.append("這次應該要把 queue 塞滿，卻一個都沒丟")
+
+
+def _check_commands(res, sent, expect_lost):
+    """sent 是 [[送出的字, 應得的回應或 None], ...]。每一條都要有回應，而且內容要對。
+
+    expect_lost：故意送太快。字可以丟，但要數得出來；掉了命令的地方要有 GARBLED，不能執行到沒送過的命令。
+    """
+    expected = [(text, tuple(map(str, reply))) for text, reply in sent if reply]
+    replies = [r for r in res.records if r.evt == "RSP"]
+    res.commands, res.replies = len(expected), len(replies)
+    bad = next((i for i, r in enumerate(replies) if int(r.args[0]) != i), None)
+    if bad is not None:
+        res.errors.append(f"回應的編號不連續：應為 {bad}，收到 {replies[bad]}")
+
+    if expect_lost:
+        at, garbled = 0, False  # 對到第幾條命令了；上一個對到的之後有沒有出現過 GARBLED
+        for r in replies:
+            if r.args[1] == "GARBLED":
+                garbled = True
+                continue
+            hit = next((i for i in range(at, len(expected)) if expected[i][1] == r.args[1:]), None)
+            if hit is None:
+                res.errors.append(f"執行了沒有送過（或順序不對）的命令：{r}")
+                continue
+            if hit > at and not garbled:
+                res.errors.append(f"{r.ms} ms 之前少了 {hit - at} 條命令，卻沒有回報 GARBLED")
+            at, garbled = hit + 1, False
+    else:
+        for (text, want), r in zip(expected, replies):
+            if r.args[1:] != want:
+                res.errors.append(f"命令 {text!r} 的回應應該是 {','.join(want)}，收到 {','.join(r.args[1:])}（{r.ms} ms）")
+                break  # 錯開一個，後面就全部都不對，只說第一個
+        if len(replies) != len(expected):
+            res.errors.append(f"送了 {len(expected)} 條命令，收到 {len(replies)} 個回應")
+
+    asked = [r for r in replies if r.args[1:3] == ("OK", "stat")]
+    if asked and not any(r.evt == "STAT" and r.seq > asked[-1].seq for r in res.records):
+        res.errors.append("stat 命令之後沒有狀態回報")
+    usage = sum(r.evt == "HELP" for r in res.records)
+    helps = sum(r.args[1:3] == ("OK", "help") for r in replies)
+    if usage != helps * HELP_LINES:
+        res.errors.append(f"{helps} 次 help 應該列出 {helps * HELP_LINES} 行，實際 {usage} 行")
+
+    if not res.rx:
+        res.errors.append("沒有收到任何 RX 回報")
+        return
+    received, dropped, hw_errors = res.rx
+    total = sum(len(text.encode("latin-1")) for text, _ in sent)
+    if received != total and not hw_errors:  # 硬體漏掉的字，韌體不知道有幾個
+        res.errors.append(f"PC 送了 {total} bytes，韌體說收到 {received} bytes")
+    if hw_errors and not expect_lost:
+        res.errors.append(f"硬體漏掉或收壞過 {hw_errors} 次")
+    if dropped and not expect_lost:
+        res.errors.append(f"stream buffer 滿了，丟掉 {dropped} bytes")
+    if expect_lost and not dropped + hw_errors:
+        res.errors.append("這次應該要送到來不及收，卻一個字都沒丟，等於沒測到")
 
 
 def _check_race(res, minimum):
@@ -378,11 +448,14 @@ def _check_status(res, minimum):
         window = int(stat.args[0])
         # 微秒來自 TIM5，毫秒來自 SysTick，兩個計時器要走得一樣快
         elapsed = stat.ms - (complete[i - 1][0].ms if i else 0)
-        if abs(window / 1000 - elapsed) > max(elapsed, 1) * 0.01:
+        # 時間戳記只到毫秒，頭尾各差不到 1 ms，所以很短的一段（連續兩次 stat 命令）至少容許 1.5 ms
+        if abs(window / 1000 - elapsed) > max(elapsed * 0.01, 1.5):
             res.errors.append(f"{stat.ms} ms 的狀態回報說這段是 {window} 微秒，時間戳記卻過了 {elapsed} ms")
         total = sum(int(t.args[2]) for t in tasks)
         res.heap_min = int(stat.args[3])
-        if not window or abs(total / window - 1) > 0.01:
+        # 核心在換 task 時才記帳，所以正在回報的這個 task，從醒來到讀計數的零點幾毫秒還沒記到它身上。
+        # 平常一段是 5 秒，看不出來；stat 命令緊接著來時，一段可能只有幾毫秒
+        if not window or abs(total - window) > max(window * 0.01, 500):
             res.errors.append(f"{stat.ms} ms 時 CPU 使用率加起來是 {100 * total / max(window, 1):.1f}%，應為 100 ±1%")
         for t in tasks:
             name, left, us = t.args[0], int(t.args[1]), int(t.args[2])
@@ -492,7 +565,7 @@ def _check_fpu(res, minimum):
 def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=None, expect_assert=None, min_fpu=None,
           led_ms=None, late_in_work=False, count_ms=None, min_race=None,
           edges=None, expect_drops=False, expect_fault=None, min_status=None, inversion=None,
-          min_rounds=None, burst=None):
+          min_rounds=None, burst=None, commands=None, expect_lost=False):
     res = Result()
     _check_stream(lines, res)
     if not res.records:
@@ -505,6 +578,9 @@ def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=No
     _check_race(res, min_race)
     _check_inversion(res, inversion, min_rounds)
     _check_burst(res, burst)
+    res.rx = next((tuple(map(int, r.args)) for r in reversed(res.records) if r.evt == "RX"), None)
+    if commands is not None:
+        _check_commands(res, commands, expect_lost)
     if beat_ms is not None:
         _check_beats(res, beat_ms)
     if presses is not None:
@@ -546,6 +622,10 @@ def summary(res):
         out.append(f"低優先權放開鎖之前的優先權：{'、'.join(map(str, sorted(res.low_prio)))}")
     if res.sent:
         out.append(f"連續送出 {res.sent} 筆，收到 {res.got} 筆，遺失 {res.sent - res.got} 筆")
+    if res.commands:
+        out.append(f"命令 {res.commands} 條，回應 {res.replies} 個")
+    if res.rx:
+        out.append("UART 收到 {} bytes，stream buffer 滿丟掉 {} bytes，硬體漏掉或收壞 {} 次".format(*res.rx))
     if res.exti:
         out.append("EXTI：收下 {} 個邊緣，略過 {} 個，queue 滿丟掉 {} 個，處理 {} 個".format(*res.exti)
                    + (f"，還在排隊 {res.exti[4]} 個" if res.exti[4] else ""))
@@ -572,6 +652,8 @@ def main():
     ap.add_argument("--expect-fault", metavar="種類:task", help="韌體必須停機，並回報這個種類與 task（負向測試用）")
     ap.add_argument("--min-status", type=int, metavar="N", help="至少要有 N 次完整的狀態回報")
     ap.add_argument("--burst", choices=("all", "newest"), help="連續送好幾筆的實驗：一筆都不能少，或每一批都有遺失、但最新的一定在")
+    ap.add_argument("--commands", type=Path, help="commands.py 產生的 JSON，逐筆核對回應")
+    ap.add_argument("--expect-lost", action="store_true", help="命令故意送太快，一定要丟字，但不能執行錯的命令")
     ap.add_argument("--inversion", choices=("yes", "no"), help="優先權反轉的實驗：每一輪都要發生，或一輪都不能發生")
     ap.add_argument("--min-rounds", type=int, metavar="N", help="至少要有 N 輪")
     a = ap.parse_args()
@@ -581,7 +663,8 @@ def main():
     res = check(lines, presses, gpio, a.allow_missed_in_work, a.beat_ms, a.expect_assert, a.min_fpu,
                 a.led_ms, a.late_in_work, a.count_ms, a.min_race,
                 json.loads(a.edges.read_text()) if a.edges else None, a.expect_drops, a.expect_fault, a.min_status,
-                a.inversion, a.min_rounds, a.burst)
+                a.inversion, a.min_rounds, a.burst,
+                json.loads(a.commands.read_text()) if a.commands else None, a.expect_lost)
     print("\n".join(summary(res)))
     for e in res.errors:
         print(f"不通過：{e}")

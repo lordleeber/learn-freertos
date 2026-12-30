@@ -39,6 +39,8 @@
 
 #define configUSE_MUTEXES 1 /* binary semaphore 不必打開，mutex 要 */
 
+#define configUSE_STREAM_BUFFERS 1 /* 收 PC 送來的命令，見 app/command.c */
+
 /* ---- 記憶體 ---- */
 
 #define configSUPPORT_STATIC_ALLOCATION 0 /* Step 12 才改成靜態配置 */
@@ -97,7 +99,6 @@
 /* ---- 目前用不到的功能 ---- */
 
 #define configUSE_EVENT_GROUPS 0
-#define configUSE_STREAM_BUFFERS 0 /* Step 10 才打開 */
 #define configUSE_CO_ROUTINES 0
 
 /* ---- API 開關：1 才會編進來 ---- */

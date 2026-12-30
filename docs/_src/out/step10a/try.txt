@@ -1,0 +1,14 @@
+結果：通過
+$1,0,RSP,0,OK,help,0*45
+$2,0,HELP,help*2E
+$3,0,HELP,stat*2C
+$4,0,HELP,led <20-10000>*68
+$5,0,HELP,fault <stack|heap|cpu|assert>*1A
+$6,0,RATE,0,100*05
+$7,0,RSP,1,OK,led,100*3F
+$8,0,RSP,2,ARG,led,0*62
+$9,0,RSP,3,UNKNOWN,-,0*3E
+$10,200,LED,0,1*7F
+$11,300,LED,0,0*7E
+$14,400,LED,0,1*7D
+$15,500,LED,0,0*7C

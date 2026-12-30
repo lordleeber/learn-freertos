@@ -12,14 +12,14 @@ run() { # <名稱> <編譯選項>；結束碼寫進 $WORK/<名稱>.code
     echo "$code" >"$WORK/$1.code"
 }
 run slow '' &
-run tiny 'LOG_BUF_BYTES=128' &
+run tiny 'LOG_BUF_BYTES=64' &
 wait
 
 (($(<"$WORK/slow.code") == 0)) || { cat "$WORK/slow.out" >&2; fail "UART 變慢之後不通過"; }
 grep -E '^(LED . 應|心跳|  log)' "$WORK/slow.out"
 (($(grep -c '最多晚 0 ms' "$WORK/slow.out") == 2)) || fail "LED 被 UART 拖慢了"
 
-# 對照組：緩衝區太小，狀態回報會把它塞滿。放不下的整行丟掉，PC 端看得到少了幾號，而且沒有一行是壞的
+# 對照組：緩衝區只放得下兩三行，好幾個 task 同時送就會滿（狀態回報會等，不是它造成的）。放不下的整行丟掉，PC 端看得到少了幾號，而且沒有一行是壞的
 (($(<"$WORK/tiny.code") == 1)) || { cat "$WORK/tiny.out" >&2; fail "tiny：應該判定不通過"; }
 grep -q '序號不連續' "$WORK/tiny.out" || fail "tiny：丟了事件，卻沒有發現"
 ! grep -E '格式不對|檢查碼不符' "$WORK/tiny.out" || fail "tiny：有一行被切斷"
@@ -27,4 +27,4 @@ grep -q '序號不連續' "$WORK/tiny.out" || fail "tiny：丟了事件，卻沒
 led_writes() { grep -c 'GPIO[BC]: unimplemented device write (size 4, offset 0x018' "$WORK/$1.sim/qemu.log"; }
 # 60 秒內至少要有：開機各寫一次，再加 300 與 85 次切換
 (($(led_writes tiny) >= 2 + 300 + 85)) || fail "tiny：LED 只寫了 $(led_writes tiny) 次，緩衝區滿了，LED 不應該跟著停"
-echo "緩衝區只有 128 bytes 時：$(grep -c '序號不連續' "$WORK/tiny.out") 處跳號，沒有半行，LED 照常切換"
+echo "緩衝區只有 64 bytes 時：$(grep -c '序號不連續' "$WORK/tiny.out") 處跳號，沒有半行，LED 照常切換"

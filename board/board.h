@@ -40,4 +40,11 @@ void board_uart_write(const char *data, size_t len);
 bool board_uart_ready(void);
 void board_uart_put(char c);
 
+/* 開始接收：每收到一個字就進一次 USART1_IRQHandler()。priority 的規定同 board_button_irq_init()。 */
+void board_uart_rx_init(uint32_t priority);
+/* 只在 USART1_IRQHandler() 裡呼叫。有收到可以相信的字就放進 *c 並回傳 true。
+ * *error 變成 true 代表這個字之後至少少了一個字：上一個還沒拿走、後面的又到了（漏掉），
+ * 或是硬體覺得波形不對（收壞）。收壞的那個字不會交出來。 */
+bool board_uart_get(char *c, bool *error);
+
 #endif

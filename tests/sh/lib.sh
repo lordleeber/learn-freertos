@@ -19,6 +19,19 @@ trap cleanup EXIT
 
 fail() { echo "$*" >&2; exit 1; }
 
+# same_uart <紀錄> <紀錄>：兩份要逐字相同。偶爾會差在 IDLE 的 CPU 微秒數，原因還不知道（docs/baseline.md），
+# 所以不同的時候把兩份都留下來
+same_uart() {
+    local keep=$ROOT/build/different/$(date +%Y%m%d-%H%M%S)-$$
+    if ! diff "$1" "$2" >"$WORK/diff"; then
+        mkdir -p "$keep"
+        cp "$1" "$keep/a.log"
+        cp "$2" "$keep/b.log"
+        head -n 20 "$WORK/diff" >&2
+        fail "兩次的 UART 輸出不同，紀錄留在 $keep"
+    fi
+}
+
 # build_variant <名稱> <target> [cmake 參數...]：編好後 .bin 在 $WORK/<名稱>/<target>.bin
 build_variant() {
     local name=$1 target=$2

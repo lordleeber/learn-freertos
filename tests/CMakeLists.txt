@@ -17,6 +17,7 @@ add_unit_test(proto app/proto.c)
 add_unit_test(debounce app/debounce.c)
 add_unit_test(event app/event.c app/proto.c)
 add_unit_test(ring app/ring.c)
+add_unit_test(cmdline app/cmdline.c)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME py_check_log
@@ -28,10 +29,10 @@ add_test(NAME book_structure
     COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/scripts/check_book.py" "${CMAKE_SOURCE_DIR}/docs")
 
 # 這幾項要先編好 qemu 韌體，heartbeat 還要 blackpill 的（列大小用），scripts/test_all.sh 會照順序做
-foreach(name link_limit lifecycle repeatable heartbeat inversion uart_blocking button_notify rtos_asserts fpu_context tick_rate emit_race led_tasks button faults us_wrap)
+foreach(name link_limit lifecycle repeatable heartbeat inversion uart_blocking button_notify rtos_asserts fpu_context tick_rate emit_race led_tasks button commands faults us_wrap)
     add_test(NAME sh_${name} COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/sh/test_${name}.sh")
     set_tests_properties(sh_${name} PROPERTIES TIMEOUT 180)
 endforeach()
 # 這幾項自己就會同時跑好幾個模擬，不要再和別人疊在一起，否則會慢到逾時
-set_tests_properties(sh_led_tasks sh_button sh_button_notify sh_faults sh_inversion PROPERTIES PROCESSORS 3)
+set_tests_properties(sh_led_tasks sh_button sh_button_notify sh_commands sh_faults sh_inversion PROPERTIES PROCESSORS 3)
 set_tests_properties(sh_uart_blocking PROPERTIES PROCESSORS 2)

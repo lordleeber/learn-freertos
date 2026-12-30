@@ -154,6 +154,31 @@ void board_uart_put(char c)
     USART1->DR = (uint8_t)c;
 }
 
+void board_uart_rx_init(uint32_t priority)
+{
+    /* PA10 加上拉：UART 沒有人送的時候是高電位。沒接線時若讓它飄著，會收到一堆不存在的字 */
+    GPIOA->PUPDR = (GPIOA->PUPDR & ~(3UL << 20)) | (1UL << 20);
+    USART1->CR1 |= USART_CR1_RE | USART_CR1_RXNEIE;
+    NVIC_SetPriority(USART1_IRQn, priority);
+    NVIC_EnableIRQ(USART1_IRQn);
+}
+
+bool board_uart_get(char *c, bool *error)
+{
+    uint32_t sr = USART1->SR;
+    /* FE：該是停止位元的地方不是高電位。NE：取樣時忽高忽低。多半是雜訊或速度不合，讀到的字不能信。
+     * QEMU 不會設定這三個旗標，所以這幾行只在板子上才會走到 */
+    bool damaged = (sr & (USART_SR_FE | USART_SR_NE)) != 0u;
+
+    *error = damaged || (sr & USART_SR_ORE) != 0u;
+    if ((sr & USART_SR_RXNE) == 0u && !*error) {
+        return false;
+    }
+    /* 先讀 SR 再讀 DR，硬體才會把這些旗標清掉。不清的話，中斷一結束又會馬上再進來 */
+    *c = (char)(USART1->DR & 0xFFu);
+    return (sr & USART_SR_RXNE) != 0u && !damaged;
+}
+
 void board_uart_write(const char *data, size_t len)
 {
     for (size_t i = 0; i < len; i++) {

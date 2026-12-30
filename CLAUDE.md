@@ -11,6 +11,7 @@ scripts/sim_test.sh    # 只跑裸機基線，紀錄在 build/sim/
 scripts/rtos_test.sh   # 只跑 FreeRTOS 韌體，紀錄在 build/sim-rtos/
 scripts/baseline_test.sh  # 三份基線（裸機、FreeRTOS、按鍵）同時跑
 scripts/button_test.sh # 從模擬器外部按 100 次（含抖動），紀錄在 build/sim-btn/
+scripts/command_test.sh # 送 1,000 條命令，逐筆核對回應，紀錄在 build/sim-cmd/
 scripts/build_book.py  # 改了 docs/_src/ 之後重建教學頁；--check 只核對
 ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 ```
@@ -26,9 +27,13 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - stack 大小一律寫 `STACK_BYTES(byte 數)`，`tests/py/test_stack_units.py` 會檢查。
 - `event_emit()` 可以從任何 task 呼叫，不能在中斷裡呼叫。它只把一行放進緩衝區，由 log task 送；緩衝區滿了就丟掉並跳號，不等待。
 - 按鍵的訊息經過 `app/link.c`，`BUTTON_NOTIFY` 切換 queue（預設）與 task notification。只有「叫醒」、不在乎內容與次數時才考慮 notification（D15）。
+- 一次要送好幾行、但不急的 task（命令、狀態回報），送之前先呼叫 `log_wait_room()`；要準時的 task 不能用。
+- 收命令走 USART1 中斷 → stream buffer → `app/command.c`，解析在純邏輯的 `app/cmdline.c`。掉字的地方要放記號（D17）。stream buffer 只准一個人放、一個人拿。
+- `scripts/commands.py` 照 `docs/protocol.md` 自己算應得的回應，不和韌體共用程式；改命令時兩邊都要改。
+- 有送命令的測試，毫秒數每次不同，只比內容與順序；沒有送命令的仍然要逐字相同。
 - 保護共用的東西用 mutex，不用 binary semaphore；binary semaphore 只用來通知。
 - 韌體 `inversion`（`app/inversion.c`）是優先權反轉的實驗，和 `rtos` 分開，Step 9 要在板子上跑。
-- task 的優先權集中在 `app/app_tasks.h`；對照組的開關集中在 `app/experiment.h`，預設值就是主程式，測試用 `EXTRA_DEFINES` 一次改一個。
+- task 的優先權集中在 `app/app_tasks.h`；對照組的開關集中在 `app/experiment.h`，預設值就是主程式，測試用 `EXTRA_DEFINES` 改。要比較的兩組之間只能差一個；兩組共同的壓力條件（例如把 queue 縮小、把處理的人擋住）可以有好幾個。
 - 出事一律走 `app/fault.c`，直接輪詢 UART，不能用 queue、不能等鎖。`app/fault_trigger.c` 只給測試用。
 - 一個函式的區域變數不能超過 128 bytes（`board/stack_guard.h` 的護欄大小），編譯時會擋。大的陣列用 `static`。
 - 改 UART 格式時，先改 `docs/protocol.md` 和測試，再改 `app/proto.c` 與 `scripts/check_log.py`。
@@ -39,6 +44,7 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 
 ## 流程
 
+- Step 10 與 15 拆成 `a`（QEMU）與 `b`（上板）兩個 PR，規則在 ROADMAP 4.1 節。
 - 一個 step＝branch `step-N`＝一個 PR，標題 `step-N: <一句話目標>`。合併照 `step-execution`：自審修正後直接用 merge commit 合併；要板子才能驗的，先問使用者。
 - 執行 step 用 `step-execution` skill：<https://github.com/poyilee1030/mySkills>。
 - PR 描述要有驗收證據與「自審結果」。
@@ -57,5 +63,6 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - 按鍵邊緣從外部注入：`sim_test.sh` 設 `SIM_INJECT=1`，由 `scripts/inject_edges.py` 做。它借用 TIM4 當鬧鐘，所以韌體不能用 TIM4；TIM5 是量 CPU 使用率的微秒計數。EXTI 兩種邊緣都會進中斷，ISR 要檢查 `EXTI->PR`。
 - 想看每一次進中斷，設 `SIM_TRACE=int`，紀錄在該次輸出目錄的 `qemu.log`。輸出很大，要先過濾再看。
 - 計時器模型和真的晶片不同：`CNT` 不會在 `ARR` 歸零，計數頻率固定 1 GHz。
+- UART 收字不花時間，也不會漏：上一個字還沒拿走，下一個就在外面等。所以硬體溢位（ORE）在這裡測不到。
 - 核心有沒有真的在切換 task，看 `-d int`：例外 11 是 SVC、14 是 PendSV、15 是 SysTick。
 - 監控介面的 `xp /1wx 位址` 讀得到 SysTick、NVIC 這些 CPU 內部暫存器，不必改韌體。
