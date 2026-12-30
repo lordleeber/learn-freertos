@@ -1,0 +1,9 @@
+== until　LED0_BODY_MS=2
+LED 0 半週期 304 個：最小 200／中位 200／最大 200 ms
+LED 0 應切換 300 次，紀錄 300 次，暫存器寫入 300 次，最多晚 0 ms
+== delay　LED0_BODY_MS=2;LED0_USE_VTASKDELAY=1
+LED 0 半週期 300 個：最小 202／中位 202／最大 202 ms
+LED 0 應切換 300 次，紀錄 297 次，暫存器寫入 297 次，最多晚 592 ms
+== delay0　LED0_USE_VTASKDELAY=1
+LED 0 半週期 304 個：最小 200／中位 200／最大 200 ms
+LED 0 應切換 300 次，紀錄 300 次，暫存器寫入 300 次，最多晚 0 ms

@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>第 4 步：讓兩個 LED 不再互相等</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+TC:wght@400;500;700&amp;display=swap">
+<style>
+/* 全書共用的樣式。只做暗色：黑色電路板、鍍金焊盤、藍色 LED。
+   顏色＝誰在執行，每一章都一樣：
+     --app 我們寫的程式   --ker FreeRTOS 核心   --hw 硬體   --pc 電腦端（腳本、QEMU） */
+:root {
+  color-scheme: dark;
+  --bg: #0f1113; --panel: #171a1d; --panel-2: #1e2226; --line: #2f353b;
+  --fg: #dfe4e8; --muted: #9aa4ad; --strong: #f5f7f8;
+  --app: #7fd1a0; --ker: #6cb6ff; --hw: #dfb765; --pc: #c9a7ff;
+  --ok: #7fd1a0; --bad: #ff8a80; --term: #f0d58c;
+  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "WenQuanYi Zen Hei", sans-serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16.5px/1.8 var(--sans); }
+.page { max-width: 67.5rem; margin: 0 auto; padding: 1.25rem; }
+a { color: var(--ker); }
+h1 { margin: .3rem 0 .8rem; font-size: 2.4rem; line-height: 1.25; color: var(--strong); }
+h2 { margin: 4rem 0 1rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: 1.65rem; line-height: 1.4; color: var(--strong); }
+h3 { margin: 2.2rem 0 .7rem; font-size: 1.18rem; line-height: 1.5; color: var(--strong); }
+p, ul, ol { margin: 0 0 1rem; }
+li { margin-bottom: .35rem; }
+strong { color: var(--strong); }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .term { color: var(--term); }
+code, pre { font-family: var(--mono); font-variant-ligatures: none; }
+code { font-size: .87em; background: var(--panel-2); padding: .1em .35em; border-radius: 4px; }
+pre { margin: 0; overflow-x: auto; font-size: .84rem; line-height: 1.65; }
+
+/* 導覽列與章首 */
+nav.chap { display: flex; gap: 1.5rem; padding: .6rem 0; font-size: .92rem; }
+nav.chap .next { margin-left: auto; }
+nav.chap .off { color: var(--muted); }
+.badge { display: inline-block; padding: .1rem .7rem; border-radius: 4px; background: var(--hw); color: #17120a; font-weight: 700; }
+.lead { font-size: 1.12rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.legend li { margin: 0; }
+.legend li::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; border-radius: 2px; background: var(--c); }
+
+/* 表格、卡片、說明框 */
+table { width: 100%; margin: 0 0 1.4rem; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: .55rem .8rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; background: var(--panel); }
+td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.new { color: var(--app); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin: 0 0 1.4rem; }
+.cards > div, .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.cards h4, .box h4 { margin: 0 0 .5rem; font-size: 1.03rem; color: var(--strong); }
+.cards > div > :last-child, .box > :last-child { margin-bottom: 0; }
+.box { margin: 0 0 1.4rem; }
+.box table { margin-top: .6rem; }
+
+/* 指令、輸出、節錄：三種要一眼分得出來 */
+.cmd, .out, figure { margin: 0 0 1.4rem; }
+.cmd > p, .out > p, .code > .cap { margin: 0; padding: .35rem .9rem; font-size: .84rem; color: var(--muted); }
+.cmd { background: #14211a; border-left: 4px solid var(--app); border-radius: 0 8px 8px 0; }
+.cmd > p { color: var(--app); }
+.cmd pre { padding: 0 .9rem .8rem; }
+.out { background: #0a0b0c; border: 1px solid var(--line); border-radius: 8px; }
+.out pre { padding: 0 .9rem .8rem; color: #c4ccd3; }
+.mk { color: var(--term); font-weight: 400; }
+ol.notes { list-style: none; padding: 0; }
+.code { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.code > .cap { background: var(--panel-2); }
+.code > .cap b { color: var(--fg); font-family: var(--mono); font-weight: 500; margin-right: .6em; }
+.code pre { padding: .6rem 0; }
+.ln { display: block; padding: 0 .9rem 0 4.2rem; min-height: 1.65em; min-width: max-content; }
+.ln::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-left: -3.7rem; margin-right: 1.1rem; text-align: right; color: #66707a; user-select: none; }
+.ln.hl { background: #29303a; box-shadow: inset 4px 0 0 var(--ker); }
+.code i { font-style: normal; }
+.cmt { color: #93a18f; } .str { color: #e6b98a; } .pre, .kw { color: #8fc1ff; } .num { color: #d9c08a; } .type { color: #86d3cd; }
+
+/* 手繪圖。class 名稱是 check_book.py 認得的那一組 */
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1rem .8rem; }
+.fig svg { display: block; width: 100%; height: auto; }
+.fig figcaption { margin-top: .6rem; font-size: .93rem; color: var(--muted); }
+.fig svg text { font-family: var(--sans); font-variant-ligatures: none; }
+.s-lbl { fill: var(--fg); font-size: 13px; }
+.s-sm { fill: var(--muted); font-size: 11.5px; }
+.fig svg .s-mono { fill: var(--muted); font-size: 11.5px; font-family: var(--mono); }
+.fig svg .s-key { fill: var(--fg); font-size: 12.5px; font-family: var(--mono); }
+.s-box { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
+.s-app { stroke: var(--app); } .s-ker { stroke: var(--ker); } .s-hw { stroke: var(--hw); } .s-pc { stroke: var(--pc); }
+.f-app { fill: var(--app); } .f-ker { fill: var(--ker); } .f-hw { fill: var(--hw); } .f-pc { fill: var(--pc); } .f-bad { fill: var(--bad); }
+.arr { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+.fig svg a:hover rect { fill: #2a3038; }
+
+/* 常見錯誤與自我測驗 */
+.errs { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+.errs > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.errs h4 { margin: 0 0 .5rem; color: var(--bad); font-size: 1rem; }
+.errs p { margin: 0 0 .5rem; font-size: .95rem; }
+details { margin: 0 0 .7rem; padding: .7rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+summary { cursor: pointer; color: var(--strong); }
+details p { margin: .6rem 0 0; }
+</style>
+</head>
+<body>
+<div class="page">
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step03.html">← 第 3 步</a><span class="off next">下一章還沒寫 →</span></nav>
+
+<span class="badge">Step 4</span>
+<h1>讓兩個 LED 不再互相等</h1>
+<p class="lead">第 3 步只有一個 task，看不出 FreeRTOS 有什麼用。這一步把第 1 步的主迴圈拆開：兩個 LED、心跳、阻塞工作各是一個 task。阻塞工作照樣一次佔 50 ms，但 LED 每一次都準時切換。</p>
+
+<table>
+<thead><tr><th>小節</th><th>檔案</th><th>做什麼</th></tr></thead>
+<tbody>
+<tr><td><a href="#s3">4.3</a></td><td class="new"><code>app/app_tasks.h</code>（新）</td><td>有哪些 task、各自的優先權</td></tr>
+<tr><td><a href="#s3">4.3</a></td><td class="new"><code>app/rtos_main.c</code>（新）</td><td><code>main()</code>：建立所有 task，把 CPU 交給核心</td></tr>
+<tr><td><a href="#s4">4.4</a></td><td class="new"><code>app/blink.c</code>（新）</td><td>兩個 LED 的 task</td></tr>
+<tr><td><a href="#s6">4.6</a></td><td class="new"><code>app/work.c</code>（新）</td><td>阻塞工作的 task</td></tr>
+<tr><td><a href="#s7">4.7</a></td><td class="new"><code>app/event_lock_*.c</code>（新）</td><td>多個 task 搶著送 UART 時的保護：裸機一份，FreeRTOS 一份</td></tr>
+<tr><td><a href="#s5">4.5</a></td><td class="new"><code>app/experiment.h</code>（新）</td><td>對照組的開關，平常全部是預設值</td></tr>
+<tr><td>—</td><td><code>app/heartbeat.c</code></td><td>只剩心跳 task，<code>main()</code> 搬走了</td></tr>
+</tbody>
+</table>
+
+<div class="cards">
+<div><h4>一句話總結</h4><p>把「多久做一次」和「有多急」分開說：前者寫在每個 task 自己的迴圈裡，後者用優先權告訴核心。剩下的由核心安排。</p></div>
+<div><h4>這章的主角</h4><p><strong>優先權</strong>：決定誰可以打斷誰。<br><strong>xTaskDelayUntil()</strong>：決定下一次什麼時候醒。</p></div>
+<div><h4>這一步不做什麼</h4><p>還不接按鍵，那是下一步。全部在 QEMU 上跑，沒有碰到板子，所以這裡的「準時」是指排程的順序，不是實際的精確度。</p></div>
+</div>
+
+<p>task、tick、idle task、context switch 這些名詞在<a href="step03.html#s1">第 3 步的 3.1 節</a>介紹過。圖上的顏色仍然代表「誰在執行」：</p>
+<ul class="legend">
+<li style="--c:var(--app)">我們寫的程式</li>
+<li style="--c:var(--ker)">FreeRTOS 核心</li>
+<li style="--c:var(--hw)">硬體</li>
+<li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
+</ul>
+
+<h2 id="s1">4.1　同一段 50 ms，LED 晚了 41 ms 還是 0 ms</h2>
+<h3>先跑一次：主程式的 60 秒</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>for board in qemu blackpill; do
+    cmake --preset $board &gt;/dev/null &amp;&amp; cmake --build --preset $board
+done
+scripts/rtos_test.sh</pre></div>
+<p>編譯訊息略過，判定的部分是：</p>
+<div class="out"><p>實際輸出</p><pre>事件 869 筆，最後時間 60060 ms
+LED 0 半週期 299 個：最小 200／中位 200／最大 200 ms <b class="mk">①</b>
+LED 1 半週期 84 個：最小 700／中位 700／最大 700 ms
+LED 0 應切換 300 次，紀錄 300 次，暫存器寫入 300 次，最多晚 0 ms <b class="mk">②</b>
+LED 1 應切換 85 次，紀錄 85 次，暫存器寫入 85 次，最多晚 0 ms
+心跳 120 筆，間隔最小 500／中位 500／最大 500 ms <b class="mk">③</b>
+結果：通過
+qemu/superloop       flash   2196 bytes，SRAM   2072 bytes
+qemu/rtos            flash   6388 bytes，SRAM  18704 bytes <b class="mk">④</b>
+blackpill/superloop  flash   2136 bytes，SRAM   2072 bytes
+blackpill/rtos       flash   6392 bytes，SRAM  18704 bytes</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> LED 0 的 299 個半週期全部是 200 ms。第 1 步的裸機版是 159～241 ms。</li>
+<li><b class="mk">②</b> 前 60 秒應該切換 300 次，UART 紀錄說 300 次，模擬器記下的暫存器寫入也是 300 次。兩邊分開數，韌體就不能只是「說自己有做」。</li>
+<li><b class="mk">③</b> 第 3 步的心跳不受影響。</li>
+<li><b class="mk">④</b> 多了三個 task，flash 只多 548 bytes。它們的 stack 從原本就保留的 heap 裡拿，所以 SRAM 的總數沒變。</li>
+</ol>
+
+<h3>再跑一次：看同一個時刻，兩個韌體各做了什麼</h3>
+<p>LED 0 應該在 1,000 ms 切換，而阻塞工作從 990 ms 做到 1,040 ms，剛好蓋住它。</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>scripts/sim_test.sh &gt;/dev/null
+for dir in build/sim build/sim-rtos; do
+    echo "== $dir"
+    grep -E '^\$[0-9]+,(99[0-9]|10[0-4][0-9]),' $dir/uart.log
+done</pre></div>
+<div class="out"><p>實際輸出</p><pre>== build/sim
+$13,990,WORK,1*2E
+$14,1040,WORK,0*1D
+$15,1041,LED,0,1*4C <b class="mk">①</b>
+$16,1041,BTN,0*47
+== build/sim-rtos
+$11,990,WORK,1*2C
+$12,1000,LED,0,1*4E <b class="mk">②</b>
+$13,1000,BEAT,1*0C <b class="mk">③</b>
+$14,1040,WORK,0*1D</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 裸機：等工作在 1,040 ms 做完，主迴圈睡到下一個 1 ms 才輪到 LED，晚了 41 ms。</li>
+<li><b class="mk">②</b> FreeRTOS：LED 準時在 1,000 ms 切換，這時工作還沒做完。</li>
+<li><b class="mk">③</b> 工作仍然在 1,040 ms 結束。中間被打斷了兩次，但每次只有一下子。</li>
+</ol>
+
+<figure class="fig">
+<svg viewBox="0 0 900 300" role="img" aria-label="裸機的 LED 要等阻塞工作做完才切換，晚 41 ms；FreeRTOS 的 LED 在 1000 ms 打斷阻塞工作，準時切換">
+<text class="s-lbl" x="20" y="26">裸機 superloop：只有一列，做完才輪到下一件</text>
+<rect x="160" y="42" width="550" height="34" class="s-box s-app"/><text class="s-lbl" x="435" y="64" text-anchor="middle">阻塞工作</text>
+<rect x="710" y="42" width="11" height="34" class="f-app"/><text class="s-lbl" x="730" y="64">LED 0，晚 41 ms</text>
+<text class="s-lbl" x="20" y="126">FreeRTOS：每件工作一列，急的先</text>
+<text class="s-sm" x="20" y="158">LED 0（優先權 3）</text><rect x="270" y="142" width="7" height="24" class="f-app"/><text class="s-lbl" x="286" y="159">準時</text>
+<text class="s-sm" x="20" y="190">心跳（2）</text><rect x="277" y="174" width="7" height="24" class="f-app"/>
+<text class="s-sm" x="20" y="222">阻塞工作（1）</text><rect x="160" y="206" width="110" height="24" class="s-box s-app"/><rect x="284" y="206" width="426" height="24" class="s-box s-app"/>
+<text class="s-sm" x="20" y="254">idle（0）</text><rect x="130" y="238" width="30" height="24" class="s-box s-ker"/><rect x="710" y="238" width="170" height="24" class="s-box s-ker"/>
+<line x1="130" y1="276" x2="880" y2="276" stroke="#9aa4ad"/>
+<g stroke="#9aa4ad" stroke-dasharray="3 4"><path d="M160,38 V80 M160,138 V280"/><path d="M710,38 V80 M710,138 V280"/><path d="M270,38 V80 M270,138 V280" stroke="#f0d58c"/></g>
+<text class="s-mono" x="160" y="293" text-anchor="middle">990</text><text class="s-mono" x="270" y="293" text-anchor="middle">1000 ms</text><text class="s-mono" x="710" y="293" text-anchor="middle">1040</text>
+</svg>
+<figcaption>圖 4.1　時間取自上面的兩份紀錄。LED 與心跳實際上只花幾微秒，畫寬了才看得到。</figcaption>
+</figure>
+
+<h2 id="s2">4.2　1,000 ms 那一刻，CPU 是怎麼換手的</h2>
+<p>阻塞工作的迴圈裡沒有任何「讓出 CPU」的程式碼，它自己也不知道被打斷過。打斷它的是 SysTick 中斷：</p>
+<figure class="fig">
+<svg viewBox="0 0 900 262" role="img" aria-label="SysTick 打斷阻塞工作，核心發現 LED 0 與心跳到期，先換成 LED 0，再換成心跳，最後回到阻塞工作被打斷的地方">
+<defs><marker id="b2" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<text class="s-sm" x="10" y="24">task</text><text class="s-sm" x="10" y="134">核心</text><text class="s-sm" x="10" y="226">硬體</text>
+<line x1="10" y1="108" x2="890" y2="108" stroke="#2f353b"/><line x1="10" y1="204" x2="890" y2="204" stroke="#2f353b"/>
+<rect x="50" y="36" width="130" height="54" rx="6" class="s-box s-app"/><text class="s-lbl" x="115" y="59" text-anchor="middle">① 阻塞工作</text><text class="s-sm" x="115" y="78" text-anchor="middle">正在空轉</text>
+<rect x="50" y="214" width="130" height="40" rx="6" class="s-box s-hw"/><text class="s-lbl" x="115" y="239" text-anchor="middle">② SysTick 中斷</text>
+<rect x="210" y="136" width="180" height="54" rx="6" class="s-box s-ker"/><text class="s-lbl" x="300" y="159" text-anchor="middle">③ tick 變成 1000</text><text class="s-sm" x="300" y="178" text-anchor="middle">叫醒 LED 0 與心跳</text>
+<rect x="330" y="36" width="130" height="54" rx="6" class="s-box s-app"/><text class="s-lbl" x="395" y="59" text-anchor="middle">④ LED 0（3）</text><text class="s-sm" x="395" y="78" text-anchor="middle">切換、送事件</text>
+<rect x="450" y="136" width="130" height="54" rx="6" class="s-box s-ker"/><text class="s-lbl" x="515" y="159" text-anchor="middle">⑤ 又要等了</text><text class="s-sm" x="515" y="178" text-anchor="middle">換下一個最急的</text>
+<rect x="540" y="36" width="130" height="54" rx="6" class="s-box s-app"/><text class="s-lbl" x="605" y="59" text-anchor="middle">⑥ 心跳（2）</text><text class="s-sm" x="605" y="78" text-anchor="middle">送事件</text>
+<rect x="650" y="136" width="110" height="54" rx="6" class="s-box s-ker"/><text class="s-lbl" x="705" y="159" text-anchor="middle">⑦ 又要等了</text><text class="s-sm" x="705" y="178" text-anchor="middle">換手</text>
+<rect x="750" y="36" width="140" height="54" rx="6" class="s-box s-app"/><text class="s-lbl" x="820" y="59" text-anchor="middle">⑧ 阻塞工作（1）</text><text class="s-sm" x="820" y="78" text-anchor="middle">從中斷的地方繼續</text>
+<path class="arr" d="M115,90 V210" marker-end="url(#b2)"/><path class="arr" d="M180,234 H300 V194" marker-end="url(#b2)"/><path class="arr" d="M300,136 V63 H326" marker-end="url(#b2)"/>
+<path class="arr" d="M395,90 V163 H446" marker-end="url(#b2)"/><path class="arr" d="M515,136 V63 H536" marker-end="url(#b2)"/><path class="arr" d="M605,90 V163 H646" marker-end="url(#b2)"/><path class="arr" d="M705,136 V63 H746" marker-end="url(#b2)"/>
+</svg>
+<figcaption>圖 4.2　括號裡是優先權。④ 先於 ⑥，就是紀錄裡 <code>LED</code> 排在 <code>BEAT</code> 前面的原因：兩個同時到期，急的先。</figcaption>
+</figure>
+<p>每個 task 在任何時刻只會是三種狀態之一。整套排程只有一條規則：<strong class="term">在「就緒」的 task 裡，永遠執行優先權最高的那一個</strong>。</p>
+<figure class="fig">
+<svg viewBox="0 0 900 200" role="img" aria-label="task 的三種狀態：就緒、執行中、等待，以及它們之間的四種轉換">
+<defs><marker id="b3" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<rect x="40" y="50" width="190" height="64" rx="6" class="s-box s-ker"/><text class="s-lbl" x="135" y="77" text-anchor="middle">就緒（Ready）</text><text class="s-sm" x="135" y="98" text-anchor="middle">可以跑，還沒輪到</text>
+<rect x="355" y="50" width="190" height="64" rx="6" class="s-box s-app"/><text class="s-lbl" x="450" y="77" text-anchor="middle">執行中（Running）</text><text class="s-sm" x="450" y="98" text-anchor="middle">同一時間只有一個</text>
+<rect x="670" y="50" width="190" height="64" rx="6" class="s-box"/><text class="s-lbl" x="765" y="77" text-anchor="middle">等待（Blocked）</text><text class="s-sm" x="765" y="98" text-anchor="middle">時間沒到，不佔 CPU</text>
+<path class="arr" d="M230,70 H351" marker-end="url(#b3)"/><text class="s-sm" x="291" y="60" text-anchor="middle">輪到它</text>
+<path class="arr" d="M355,96 H234" marker-end="url(#b3)"/><text class="s-sm" x="292" y="130" text-anchor="middle">被更急的打斷</text>
+<path class="arr" d="M545,82 H666" marker-end="url(#b3)"/><text class="s-sm" x="606" y="72" text-anchor="middle">自己說要等</text>
+<path class="arr" d="M765,114 V166 H135 V118" marker-end="url(#b3)"/><text class="s-sm" x="450" y="184" text-anchor="middle">時間到了</text>
+</svg>
+<figcaption>圖 4.3　阻塞工作在 ③ 從「執行中」退回「就緒」，LED 0 則從「等待」變成「就緒」再變成「執行中」。空轉的 task 不會進入「等待」，核心認為它一直在忙。</figcaption>
+</figure>
+
+<h2 id="s3">4.3　四個 task 各給多少優先權</h2>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/app_tasks.h:7–11</b> 優先權集中在一個檔案</p><pre><span class="ln" data-n="7"><i class="cmt">/* 數字越大越急，和中斷優先權的方向相反。能執行的 task 裡，永遠是最高的那個在執行。</i></span><span class="ln" data-n="8"><i class="cmt"> * 原則：每次只做一下子、但必須準時的放高；做很久、晚一點也沒關係的放低。 */</i></span><span class="ln hl" data-n="9"><i class="pre">#define</i> PRIO_WORK  <i class="num">1</i> <i class="cmt">/* 阻塞工作，一次佔 50 ms。0 是核心自己的 idle task */</i></span><span class="ln hl" data-n="10"><i class="pre">#define</i> PRIO_BEAT  <i class="num">2</i></span><span class="ln hl" data-n="11"><i class="pre">#define</i> PRIO_BLINK <i class="num">3</i> <i class="cmt">/* 兩個 LED */</i></span></pre></figure>
+<table>
+<thead><tr><th>task</th><th>多久一次</th><th>一次多久</th><th>晚了會怎樣</th><th>優先權</th></tr></thead>
+<tbody>
+<tr><td>兩個 LED</td><td>200 ms、700 ms</td><td>一下子</td><td>看得出閃爍不穩</td><td class="num">3</td></tr>
+<tr><td>心跳</td><td>500 ms</td><td>一下子</td><td>只是紀錄晚一點</td><td class="num">2</td></tr>
+<tr><td>阻塞工作</td><td>330 ms</td><td>50 ms</td><td>沒有人在意</td><td class="num">1</td></tr>
+<tr><td>idle（核心自己的）</td><td>有空就跑</td><td>—</td><td>—</td><td class="num">0</td></tr>
+</tbody>
+</table>
+<p>優先權不是「重要程度」。真正的問題是<strong>它能不能等</strong>，以及<strong>別人要為它等多久</strong>。做得快又不能等的放高；做很久的放低，讓別人隨時能插隊。4.6 節會故意反過來試。</p>
+<h3>main() 只負責建立 task</h3>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/rtos_main.c:9–22</b> 每個模組自己建立自己的 task</p><pre><span class="ln hl" data-n="9"><i class="kw">int</i> main(<i class="kw">void</i>)</span><span class="ln hl" data-n="10">{</span><span class="ln hl" data-n="11">    board_init();</span><span class="ln hl" data-n="12">    event_boot();</span><span class="ln hl" data-n="13"></span><span class="ln hl" data-n="14">    <i class="cmt">/* 這時排程器還沒啟動，建立的順序不影響誰先執行，啟動後由優先權決定 */</i></span><span class="ln hl" data-n="15">    heartbeat_start();</span><span class="ln hl" data-n="16">    blink_start();</span><span class="ln hl" data-n="17">    work_start();</span><span class="ln hl" data-n="18"></span><span class="ln hl" data-n="19">    vTaskStartScheduler();</span><span class="ln hl" data-n="20">    <i class="cmt">/* 正常情況不會回到這裡。會回來代表 heap 連 idle task 都放不下 */</i></span><span class="ln hl" data-n="21">    configASSERT(pdFALSE);</span><span class="ln hl" data-n="22">}</span></pre></figure>
+
+<h2 id="s4">4.4　兩個 LED 共用同一個函式</h2>
+<p><code>led0</code> 和 <code>led1</code> 執行的是同一段程式碼，但各有自己的 stack，所以各有自己的區域變數 <code>woke</code> 和 <code>on</code>。要閃哪一個、多快，由建立 task 時傳進去的指標決定。</p>
+<figure class="fig">
+<svg viewBox="0 0 900 220" role="img" aria-label="兩個 task 共用 blink_task 的程式碼，各有自己的 stack 與參數">
+<defs><marker id="b4" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<rect x="340" y="80" width="220" height="60" rx="6" class="s-box s-app"/><text class="s-key" x="450" y="106" text-anchor="middle">blink_task()</text><text class="s-sm" x="450" y="126" text-anchor="middle">flash 裡只有一份</text>
+<text class="s-lbl" x="140" y="26" text-anchor="middle">task「led0」</text>
+<rect x="30" y="40" width="220" height="60" rx="6" class="s-box s-ker"/><text class="s-lbl" x="140" y="64" text-anchor="middle">自己的 stack，1,024 bytes</text><text class="s-key" x="140" y="86" text-anchor="middle">woke、on、b</text>
+<rect x="30" y="140" width="220" height="50" rx="6" class="s-box"/><text class="s-key" x="140" y="162" text-anchor="middle">leds[0]</text><text class="s-sm" x="140" y="180" text-anchor="middle">PC13，200 ms</text>
+<text class="s-lbl" x="760" y="26" text-anchor="middle">task「led1」</text>
+<rect x="650" y="40" width="220" height="60" rx="6" class="s-box s-ker"/><text class="s-lbl" x="760" y="64" text-anchor="middle">自己的 stack，1,024 bytes</text><text class="s-key" x="760" y="86" text-anchor="middle">woke、on、b</text>
+<rect x="650" y="140" width="220" height="50" rx="6" class="s-box"/><text class="s-key" x="760" y="162" text-anchor="middle">leds[1]</text><text class="s-sm" x="760" y="180" text-anchor="middle">PB0，700 ms</text>
+<path class="arr" d="M250,82 H290 V100 H336" marker-end="url(#b4)"/><path class="arr" d="M650,82 H610 V100 H564" marker-end="url(#b4)"/>
+<path class="arr" d="M140,100 V136" marker-end="url(#b4)"/><path class="arr" d="M760,100 V136" marker-end="url(#b4)"/>
+</svg>
+<figcaption>圖 4.4　程式碼共用，資料分開。<code>b</code> 是指向 <code>leds[]</code> 的指標，也就是 <code>xTaskCreate()</code> 的第四個參數。</figcaption>
+</figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/blink.c:43–57</b> 建立兩個 task</p><pre><span class="ln" data-n="43"><i class="kw">void</i> blink_start(<i class="kw">void</i>)</span><span class="ln" data-n="44">{</span><span class="ln" data-n="45">    <i class="cmt">/* static：task 會一直讀它，不能放在 main() 的 stack 上。排程器啟動後，那塊記憶體就給中斷用了 */</i></span><span class="ln hl" data-n="46">    <i class="kw">static</i> <i class="kw">const</i> <i class="kw">struct</i> blinker leds[] = {</span><span class="ln" data-n="47">        {BOARD_LED_0, <i class="num">200</i>, LED0_BODY_MS, LED0_USE_VTASKDELAY},</span><span class="ln" data-n="48">        {BOARD_LED_1, <i class="num">700</i>, <i class="num">0</i>, false},</span><span class="ln" data-n="49">    };</span><span class="ln" data-n="50">    <i class="kw">static</i> <i class="kw">const</i> <i class="kw">char</i> *<i class="kw">const</i> names[] = {<i class="str">"led0"</i>, <i class="str">"led1"</i>};</span><span class="ln" data-n="51"></span><span class="ln" data-n="52">    <i class="kw">for</i> (<i class="type">size_t</i> i = <i class="num">0</i>; i &lt; <i class="num">2</i>; i++) {</span><span class="ln hl" data-n="53">        <i class="type">BaseType_t</i> ok = xTaskCreate(blink_task, names[i], STACK_BYTES(<i class="num">1024</i>), (<i class="kw">void</i> *)&amp;leds[i], PRIO_BLINK, NULL);</span><span class="ln" data-n="54"></span><span class="ln" data-n="55">        configASSERT(ok == pdPASS);</span><span class="ln" data-n="56">    }</span><span class="ln" data-n="57">}</span></pre></figure>
+
+<h2 id="s5">4.5　xTaskDelayUntil() 和 vTaskDelay() 差在哪裡</h2>
+<h3>先跑一次：同一個 LED，換三種寫法</h3>
+<p>這支測試會另外編出幾個「只改一個地方」的韌體，開關都在 <code>app/experiment.h</code>。<code>LED0_BODY_MS=2</code> 是讓 LED 0 的 task 每一圈多花 2 ms。</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>tests/sh/test_led_tasks.sh | grep -A4 -E '^== (until|delay|delay0)　' | grep -v 'LED 1'</pre></div>
+<div class="out"><p>實際輸出</p><pre>== until　LED0_BODY_MS=2
+LED 0 半週期 304 個：最小 200／中位 200／最大 200 ms
+LED 0 應切換 300 次，紀錄 300 次，暫存器寫入 300 次，最多晚 0 ms <b class="mk">①</b>
+== delay　LED0_BODY_MS=2;LED0_USE_VTASKDELAY=1
+LED 0 半週期 300 個：最小 202／中位 202／最大 202 ms <b class="mk">②</b>
+LED 0 應切換 300 次，紀錄 297 次，暫存器寫入 297 次，最多晚 592 ms <b class="mk">③</b>
+== delay0　LED0_USE_VTASKDELAY=1
+LED 0 半週期 304 個：最小 200／中位 200／最大 200 ms <b class="mk">④</b>
+LED 0 應切換 300 次，紀錄 300 次，暫存器寫入 300 次，最多晚 0 ms</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> <code>xTaskDelayUntil()</code>：每圈多花 2 ms，還是準時。</li>
+<li><b class="mk">②</b> 只把等待改成 <code>vTaskDelay()</code>：每個半週期變成 202 ms。</li>
+<li><b class="mk">③</b> 每圈只差 2 ms，60 秒後已經<strong class="bad">晚了 592 ms，少切換 3 次</strong>，而且會繼續增加。</li>
+<li><b class="mk">④</b> 同樣用 <code>vTaskDelay()</code>，但拿掉那 2 ms：看不出任何問題。</li>
+</ol>
+<figure class="fig">
+<svg viewBox="0 0 900 236" role="img" aria-label="xTaskDelayUntil 從上次該醒的時間起算，每圈準時；vTaskDelay 從呼叫的時刻起算，每圈多出 task 本身花的時間">
+<text class="s-key" x="20" y="28">xTaskDelayUntil(&amp;woke, 200)</text><text class="s-sm" x="250" y="28">從「上次該醒的時間」往後算</text>
+<rect x="60" y="42" width="40" height="30" class="f-app"/><rect x="100" y="42" width="180" height="30" class="s-box"/><rect x="280" y="42" width="40" height="30" class="f-app"/><rect x="320" y="42" width="180" height="30" class="s-box"/><rect x="500" y="42" width="40" height="30" class="f-app"/><rect x="540" y="42" width="180" height="30" class="s-box"/><rect x="720" y="42" width="40" height="30" class="f-app"/>
+<text class="s-sm" x="190" y="61" text-anchor="middle">等 198</text><text class="s-sm" x="410" y="61" text-anchor="middle">等 198</text><text class="s-sm" x="630" y="61" text-anchor="middle">等 198</text>
+<text class="s-key" x="20" y="126">vTaskDelay(200)</text><text class="s-sm" x="250" y="126">從「現在」往後算</text>
+<rect x="60" y="140" width="40" height="30" class="f-app"/><rect x="100" y="140" width="220" height="30" class="s-box"/><rect x="320" y="140" width="40" height="30" class="f-app"/><rect x="360" y="140" width="220" height="30" class="s-box"/><rect x="580" y="140" width="40" height="30" class="f-app"/><rect x="620" y="140" width="220" height="30" class="s-box"/><rect x="840" y="140" width="40" height="30" class="f-app"/>
+<text class="s-sm" x="210" y="159" text-anchor="middle">等 200</text><text class="s-sm" x="470" y="159" text-anchor="middle">等 200</text><text class="s-sm" x="730" y="159" text-anchor="middle">等 200</text>
+<g stroke="#f0d58c" stroke-dasharray="3 4"><path d="M60,36 V78 M60,134 V196"/><path d="M280,36 V78 M280,134 V196"/><path d="M500,36 V78 M500,134 V196"/><path d="M720,36 V78 M720,134 V196"/></g>
+<text class="s-mono" x="60" y="212" text-anchor="middle">200</text><text class="s-mono" x="280" y="212" text-anchor="middle">400</text><text class="s-mono" x="500" y="212" text-anchor="middle">600</text><text class="s-mono" x="720" y="212" text-anchor="middle">800 ms</text>
+<text class="s-lbl" x="327" y="190" style="fill:var(--bad)">晚 2</text><text class="s-lbl" x="587" y="190" style="fill:var(--bad)">晚 4</text><text class="s-lbl" x="860" y="190" text-anchor="middle" style="fill:var(--bad)">晚 6</text>
+</svg>
+<figcaption>圖 4.5　綠色是 task 本身花的 2 ms，畫寬了才看得到。黃線是應該醒來的時刻。</figcaption>
+</figure>
+<table>
+<thead><tr><th></th><th><code>xTaskDelayUntil()</code></th><th><code>vTaskDelay()</code></th></tr></thead>
+<tbody>
+<tr><td>從哪裡起算</td><td>上一次該醒的時間，存在 <code>woke</code></td><td>呼叫的那一刻</td></tr>
+<tr><td>適合</td><td>固定週期：閃燈、取樣、心跳</td><td>至少隔一段時間：等硬體穩定、失敗後稍等再試</td></tr>
+<tr><td>這一圈做太久、已經過了下次該醒的時間</td><td>不等，馬上做下一圈，把進度追回來</td><td>照樣再等完整的一段</td></tr>
+</tbody>
+</table>
+<p>第 ④ 點值得多看一眼。QEMU 送 UART 不花時間，task 在同一個 tick 裡就做完，兩種寫法起算的時間剛好相同。真的板子用 115200 送一行約 2 ms，差別就會出現。<strong class="term">模擬器上看不出差別，不代表兩種寫法一樣。</strong></p>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/blink.c:20–41</b> LED task：等待、切換、送事件</p><pre><span class="ln" data-n="20"><i class="kw">static</i> <i class="kw">void</i> blink_task(<i class="kw">void</i> *arg)</span><span class="ln" data-n="21">{</span><span class="ln" data-n="22">    <i class="kw">const</i> <i class="kw">struct</i> blinker *b = arg;</span><span class="ln" data-n="23">    <i class="type">TickType_t</i> woke = xTaskGetTickCount(); <i class="cmt">/* 上一次「該醒」的時間，之後由 xTaskDelayUntil() 更新 */</i></span><span class="ln" data-n="24">    <i class="kw">bool</i> on = false;</span><span class="ln" data-n="25"></span><span class="ln" data-n="26">    <i class="kw">for</i> (;;) {</span><span class="ln" data-n="27">        <i class="kw">if</i> (b-&gt;use_delay) {</span><span class="ln" data-n="28">            <i class="cmt">/* 從「現在」起算。這一圈前面花掉的時間會加進週期裡，每圈都多一點 */</i></span><span class="ln hl" data-n="29">            vTaskDelay(pdMS_TO_TICKS(b-&gt;half_ms));</span><span class="ln" data-n="30">        } <i class="kw">else</i> {</span><span class="ln" data-n="31">            <i class="cmt">/* 從「上一次該醒的時間」起算。這一圈花多久、中間被誰打斷，都不會累積 */</i></span><span class="ln hl" data-n="32">            xTaskDelayUntil(&amp;woke, pdMS_TO_TICKS(b-&gt;half_ms));</span><span class="ln" data-n="33">        }</span><span class="ln" data-n="34">        on = !on;</span><span class="ln" data-n="35">        board_led_set(b-&gt;led, on);</span><span class="ln" data-n="36">        event_emit(<i class="str">"LED"</i>, (<i class="kw">const</i> <i class="type">uint32_t</i>[]){(<i class="type">uint32_t</i>)b-&gt;led, on}, <i class="num">2</i>);</span><span class="ln" data-n="37"></span><span class="ln" data-n="38">        <i class="kw">for</i> (<i class="type">uint32_t</i> start = board_millis(); board_millis() - start &lt; b-&gt;body_ms;) {</span><span class="ln" data-n="39">        }</span><span class="ln" data-n="40">    }</span><span class="ln" data-n="41">}</span></pre></figure>
+<p>最後那個空的 <code>for</code> 迴圈只給對照組用，主程式的 <code>body_ms</code> 是 0，馬上就結束。</p>
+
+<h2 id="s6">4.6　優先權給錯會怎樣：讓阻塞工作最急</h2>
+<h3>先跑一次：自己編一個對照組</h3>
+<p><code>-B build/lab</code> 讓它編在另一個目錄，不會蓋掉主程式。<code>--late-in-work</code> 是告訴判定腳本：晚切換可以接受，但每一次都要剛好落在阻塞工作期間。</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu -B build/lab -DEXTRA_DEFINES='WORK_PRIO=(configMAX_PRIORITIES-1)' &gt;/dev/null
+cmake --build build/lab --target rtos &gt;/dev/null
+SIM_FIRMWARE=build/lab/rtos.bin SIM_UNTIL_MS=61000 \
+    scripts/sim_test.sh build/lab/sim --led-ms 200,700 --count-ms 60000 --late-in-work
+grep -E '^\$[0-9]+,(99[0-9]|1[0-2][0-9][0-9]),' build/lab/sim/uart.log</pre></div>
+<div class="out"><p>實際輸出</p><pre>事件 882 筆，最後時間 61000 ms
+LED 0 半週期 304 個：最小 150／中位 200／最大 250 ms <b class="mk">①</b>
+LED 1 半週期 86 個：最小 660／中位 700／最大 750 ms
+LED 0 應切換 300 次，紀錄 300 次，暫存器寫入 300 次，最多晚 50 ms <b class="mk">②</b>
+LED 1 應切換 85 次，紀錄 85 次，暫存器寫入 85 次，最多晚 50 ms
+結果：通過
+$11,990,WORK,1*2C
+$12,1040,WORK,0*1B <b class="mk">③</b>
+$13,1040,LED,0,1*4B <b class="mk">④</b>
+$14,1040,BEAT,1*0F
+$15,1200,LED,0,0*4A <b class="mk">⑤</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 半週期變成 150～250 ms，比裸機的 159～241 ms 還差。有 FreeRTOS 但優先權給錯，一樣沒有用。</li>
+<li><b class="mk">②</b> 最多晚 50 ms，但次數沒有少。</li>
+<li><b class="mk">③</b> 工作從 990 ms 做到 1,040 ms，中間誰都插不進來。</li>
+<li><b class="mk">④</b> 該在 1,000 ms 切換的 LED，工作一結束才輪到，晚了 40 ms。</li>
+<li><b class="mk">⑤</b> 下一次又準時在 1,200 ms。只隔了 160 ms，這就是 <code>xTaskDelayUntil()</code> 把進度追回來的樣子。</li>
+</ol>
+<p>最後一行是「通過」，因為每一次晚都對得上阻塞工作。差異只有一個來源，正好就是我們改的那個地方。</p>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/work.c:15–31</b> 阻塞工作：真的佔著 CPU</p><pre><span class="ln" data-n="15"><i class="kw">static</i> <i class="kw">void</i> work_task(<i class="kw">void</i> *arg)</span><span class="ln" data-n="16">{</span><span class="ln" data-n="17">    <i class="type">TickType_t</i> woke = xTaskGetTickCount();</span><span class="ln" data-n="18"></span><span class="ln" data-n="19">    (<i class="kw">void</i>)arg;</span><span class="ln" data-n="20">    <i class="kw">for</i> (;;) {</span><span class="ln" data-n="21">        <i class="type">uint32_t</i> start;</span><span class="ln" data-n="22"></span><span class="ln" data-n="23">        xTaskDelayUntil(&amp;woke, pdMS_TO_TICKS(WORK_PERIOD_MS));</span><span class="ln" data-n="24">        event_emit(<i class="str">"WORK"</i>, (<i class="kw">const</i> <i class="type">uint32_t</i>[]){<i class="num">1</i>}, <i class="num">1</i>);</span><span class="ln" data-n="25">        <i class="cmt">/* 真的空轉，不是等待：核心認為這個 task 一直在忙，比它低的 task 都輪不到 */</i></span><span class="ln" data-n="26">        start = board_millis();</span><span class="ln hl" data-n="27">        <i class="kw">while</i> (board_millis() - start &lt; WORK_BUSY_MS) {</span><span class="ln" data-n="28">        }</span><span class="ln" data-n="29">        event_emit(<i class="str">"WORK"</i>, (<i class="kw">const</i> <i class="type">uint32_t</i>[]){<i class="num">0</i>}, <i class="num">1</i>);</span><span class="ln" data-n="30">    }</span><span class="ln" data-n="31">}</span></pre></figure>
+
+<h2 id="s7">4.7　四個 task 搶同一個 UART</h2>
+<p>現在每個 task 都會送事件。送一行要三個動作：拿序號、讀時間、逐字送出。做到一半被更急的 task 打斷，就會出事。主程式的事件不多，60 秒內剛好都沒撞到，所以用一支專門搶著送的測試韌體來看：</p>
+<h3>先跑一次：沒有保護和有保護</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>for fw in emit_race_nolock emit_race; do
+    echo "== $fw"
+    SIM_FIRMWARE=build/qemu/$fw.bin SIM_UNTIL_MS=5 \
+        scripts/sim_test.sh build/lab/$fw --min-race 1 &gt;/dev/null
+    grep -B1 -A1 'RACE,1,2\*' build/lab/$fw/uart.log
+done</pre></div>
+<div class="out"><p>實際輸出</p><pre>== emit_race_nolock
+$587,2,RACE,0,584*14
+$588,2,R$589,3,RACE,1,2*11 <b class="mk">①</b>
+ACE,0,585*1A
+== emit_race
+$534,2,RACE,0,531*12 <b class="mk">②</b>
+$535,3,RACE,1,2*16
+$536,3,RACE,0,532*12</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 沒有保護：<code>$588</code> 那一行才送到 <code>R</code>，就被另一個 task 的一整行插進來，剩下的 <code>ACE…</code> 掉到下一行。</li>
+<li><b class="mk">②</b> 有保護：每一行都完整，序號連續。</li>
+</ol>
+<h3>做法：送一行的期間不准換 task</h3>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/event_lock_rtos.c:13–16</b> 暫停排程器</p><pre><span class="ln" data-n="13"><i class="kw">void</i> event_lock(<i class="kw">void</i>)</span><span class="ln" data-n="14">{</span><span class="ln hl" data-n="15">    vTaskSuspendAll();</span><span class="ln" data-n="16">}</span></pre></figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/event.c:29–41</b> 編號、讀時間、送出，全部包在一起</p><pre><span class="ln" data-n="29"><i class="kw">void</i> event_emit(<i class="kw">const</i> <i class="kw">char</i> *evt, <i class="kw">const</i> <i class="type">uint32_t</i> *args, <i class="type">size_t</i> n)</span><span class="ln" data-n="30">{</span><span class="ln" data-n="31">    <i class="kw">char</i> buf[PROTO_LINE_MAX + <i class="num">1u</i>];</span><span class="ln" data-n="32">    proto_msg m;</span><span class="ln" data-n="33"></span><span class="ln hl" data-n="34">    event_lock();</span><span class="ln" data-n="35">    proto_begin(&amp;m, buf, <i class="kw">sizeof</i> buf, s_seq, board_millis(), evt);</span><span class="ln" data-n="36">    <i class="kw">for</i> (<i class="type">size_t</i> i = <i class="num">0</i>; i &lt; n; i++) {</span><span class="ln" data-n="37">        proto_u32(&amp;m, args[i]);</span><span class="ln" data-n="38">    }</span><span class="ln" data-n="39">    send(&amp;m);</span><span class="ln hl" data-n="40">    event_unlock();</span><span class="ln" data-n="41">}</span></pre></figure>
+<table>
+<thead><tr><th>做法</th><th>擋住誰</th><th>為什麼（不）用</th></tr></thead>
+<tbody>
+<tr><td>關中斷</td><td>其他 task 和中斷</td><td>板子送一行約 2 ms，SysTick 每 1 ms 一次，會漏掉 tick，時間就不準</td></tr>
+<tr><td><strong>暫停排程器</strong>（這一步用的）</td><td>其他 task</td><td>中斷照常，期間的 tick 由核心記著，恢復時補上。代價是急的 task 也要等，板子上最多約 2 ms</td></tr>
+<tr><td>mutex</td><td>只有也要用 UART 的 task</td><td>第 7 步的主題，會先看到用錯時的後果</td></tr>
+<tr><td>專門一個 task 負責送</td><td>誰都不擋</td><td>要先有傳遞資料的方法，第 7 步改成這樣</td></tr>
+</tbody>
+</table>
+<p>約 2 ms 是用 115200、一行 20 個字算出來的，還沒在板子上量過。</p>
+
+<h2 id="s8">4.8　怎麼重現這一章</h2>
+<p>這一章停在第 4 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout step-4
+scripts/setup.sh
+scripts/test_all.sh</pre></div>
+<p>最後一行是 <code>test_all: 全部通過（只在電腦上，沒有碰到板子）</code> 就對了。看完用 <code>git checkout main</code> 切回來。</p>
+<table>
+<thead><tr><th>你看到的不一樣</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>次數、時間或大小不同</td><td>版本不對。用 <code>git log -1</code> 確認，再重編一次</td></tr>
+<tr><td>4.6 節改了開關卻沒有變化</td><td>CMake 記得上一次的設定。換一組開關時，<code>-DEXTRA_DEFINES=</code> 要再寫一次，或換一個 <code>-B</code> 目錄</td></tr>
+<tr><td>4.7 節找不到 <code>build/sim</code> 或韌體</td><td>要先跑過 4.1 節的第一條指令，它會編好所有韌體</td></tr>
+</tbody>
+</table>
+
+<h2 id="s9">4.9　常見錯誤</h2>
+<div class="errs">
+<div><h4>週期越跑越慢</h4><p><strong>原因</strong>：用 <code>vTaskDelay()</code> 做固定週期的事，每圈都多加上 task 自己花的時間。</p><p><strong>做法</strong>：改用 <code>xTaskDelayUntil()</code>。檢查時用開機起算的絕對時間比，只看相鄰間隔會以為「只差 2 ms，沒關係」。</p></div>
+<div><h4>低優先權的 task 完全不動</h4><p><strong>原因</strong>：某個高優先權的 task 一直空轉，從來不等待。</p><p><strong>做法</strong>：每個 task 的迴圈裡都要有會讓它進入「等待」的呼叫；真的要算很久的，放到最低優先權。</p></div>
+<div><h4>用了 FreeRTOS 還是不準時</h4><p><strong>原因</strong>：做很久的工作優先權太高，4.6 節實測比裸機還差。</p><p><strong>做法</strong>：問「別人要為它等多久」，而不是「它重不重要」。</p></div>
+<div><h4>UART 偶爾出現半行</h4><p><strong>原因</strong>：兩個 task 同時送。測試沒撞到不代表沒事，我們的主程式跑 60 秒就剛好沒撞到。</p><p><strong>做法</strong>：保護要包住「拿序號」到「送完」整段，並用一支拚命搶的測試韌體確認。</p></div>
+</div>
+
+<h2 id="s10">4.10　小結與自我測驗</h2>
+<p>裸機基線有兩個毛病：LED 被拖慢，以及漏接按鍵。第一個在這一步消失了。第二個還在，因為 <code>rtos</code> 韌體根本還沒接按鍵。下一步（Step 5）讓按鍵觸發中斷，再用 queue 把事件交給 task。</p>
+<details><summary>阻塞工作正在空轉時，為什麼 LED 還能準時切換？</summary><p>SysTick 中斷每 1 ms 發生一次，不管誰在執行。核心在中斷裡發現 LED 的 task 到期了，它的優先權比較高，於是換它上場。阻塞工作退回「就緒」，等 LED 做完再繼續。</p></details>
+<details><summary>把兩個 LED 的優先權改成 3 和 2，會有什麼不同？</summary><p>幾乎沒有。兩個同時到期時（例如 1,400 ms），LED 0 會先做，LED 1 晚幾微秒。它們每次都只做一下子，不會讓對方等久。</p></details>
+<details><summary>阻塞工作的優先權最高時，它自己會不會也用 xTaskDelayUntil() 等待？</summary><p>會。每 330 ms 做完 50 ms 就去等，所以其他 task 還有 280 ms 可以用。如果它永遠不等，LED、心跳都不會再動。</p></details>
+<details><summary>為什麼 event_assert() 不去拿 event_lock()？</summary><p>assert 可能就發生在別人拿著鎖、送到一半的時候。這時排程器已經停了，韌體也不打算再執行別的 task，去等只會永遠等不到。所以它直接送，必要時先補一個換行。</p></details>
+
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step03.html">← 第 3 步</a><span class="off next">下一章還沒寫 →</span></nav>
+</div>
+</body>
+</html>

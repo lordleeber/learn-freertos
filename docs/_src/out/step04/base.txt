@@ -1,0 +1,11 @@
+事件 869 筆，最後時間 60060 ms
+LED 0 半週期 299 個：最小 200／中位 200／最大 200 ms
+LED 1 半週期 84 個：最小 700／中位 700／最大 700 ms
+LED 0 應切換 300 次，紀錄 300 次，暫存器寫入 300 次，最多晚 0 ms
+LED 1 應切換 85 次，紀錄 85 次，暫存器寫入 85 次，最多晚 0 ms
+心跳 120 筆，間隔最小 500／中位 500／最大 500 ms
+結果：通過
+qemu/superloop       flash   2196 bytes，SRAM   2072 bytes
+qemu/rtos            flash   6388 bytes，SRAM  18704 bytes
+blackpill/superloop  flash   2136 bytes，SRAM   2072 bytes
+blackpill/rtos       flash   6392 bytes，SRAM  18704 bytes

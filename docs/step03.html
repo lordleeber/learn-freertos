@@ -104,7 +104,7 @@ details p { margin: .6rem 0 0; }
 </head>
 <body>
 <div class="page">
-<nav class="chap"><a href="index.html">↑ 目錄</a><span class="off">← 沒有前一章</span><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><span class="off">← 沒有前一章</span><a class="next" href="step04.html">第 4 步 →</a></nav>
 
 <span class="badge">Step 3</span>
 <h1>把 CPU 交給 FreeRTOS</h1>
@@ -547,7 +547,7 @@ scripts/test_all.sh</pre></div>
 <details><summary>硬體如果做了 3 個優先權位元，想設成 5，該怎麼寫？</summary><p><code>5 &lt;&lt; 5</code>。做了 3 位代表低 5 位無效，要左移 8 − 3＝5 位。</p></details>
 <details><summary>把 configCHECK_FOR_STACK_OVERFLOW 設成 2，就可以隨便給 stack 大小嗎？</summary><p>不行。它只看最末端 16 bytes，而且要等到換手才檢查。寫入跳過那一段，或是溢位先弄壞了核心，它都來不及說話。</p></details>
 
-<nav class="chap"><a href="index.html">↑ 目錄</a><span class="off">← 沒有前一章</span><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><span class="off">← 沒有前一章</span><a class="next" href="step04.html">第 4 步 →</a></nav>
 </div>
 </body>
 </html>
