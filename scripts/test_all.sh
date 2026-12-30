@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 編譯兩個韌體並跑完所有不需要板子的測試。任何一項失敗就停。
+# 編譯兩種板子的韌體並跑完所有不需要板子的測試。任何一項失敗就停。
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

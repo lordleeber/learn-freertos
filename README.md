@@ -31,7 +31,7 @@ sudo apt install build-essential cmake ninja-build git curl python3 procps
 
 ```bash
 scripts/setup.sh      # ARM GCC、QEMU、CMSIS、FreeRTOS 核心、Unity，版本都釘死；可以重複執行
-scripts/test_all.sh   # 編兩個韌體，跑完所有不需要板子的測試
+scripts/test_all.sh   # 編兩種板子的韌體，跑完所有不需要板子的測試
 ```
 
 最後一行出現 `test_all: 全部通過` 就是成功。

@@ -8,6 +8,11 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SIZE=$ROOT/.tools/arm-none-eabi-gcc/bin/arm-none-eabi-size
 
+# 先檢查，免得模擬跑完才說少了檔案
+for elf in "$ROOT"/build/{qemu,blackpill}/{superloop,rtos}.elf; do
+    [[ -f $elf ]] || { echo "rtos_test: 找不到 $elf，請先編譯那塊板子的韌體" >&2; exit 1; }
+done
+
 SIM_FIRMWARE=$ROOT/build/qemu/rtos.bin SIM_UNTIL_MS=60000 \
     "$ROOT/scripts/sim_test.sh" "${1:-$ROOT/build/sim-rtos}" --beat-ms 500
 
@@ -15,7 +20,6 @@ SIM_FIRMWARE=$ROOT/build/qemu/rtos.bin SIM_UNTIL_MS=60000 \
 for board in qemu blackpill; do
     for name in superloop rtos; do
         elf=$ROOT/build/$board/$name.elf
-        [[ -f $elf ]] || { echo "rtos_test: 找不到 $elf，請先編譯 $board 韌體" >&2; exit 1; }
         "$SIZE" "$elf" | awk -v n="$board/$name" 'NR == 2 { printf "%-20s flash %6d bytes，SRAM %6d bytes\n", n, $1 + $2, $2 + $3 }'
     done
 done

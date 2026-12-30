@@ -12,8 +12,9 @@ mkdir -p "$OUT"
 run() {
     local code=0
     cat >"$OUT/$1.cmd"
-    bash "$OUT/$1.cmd" >"$OUT/$1.txt" 2>&1 || code=$?
+    bash -o pipefail "$OUT/$1.cmd" >"$OUT/$1.txt" 2>&1 || code=$?
     [[ $code == "${2:-0}" ]] || { cat "$OUT/$1.txt"; echo "$1：結束碼 $code" >&2; exit 1; }
+    [[ -s $OUT/$1.txt ]] || { echo "$1：沒有任何輸出" >&2; exit 1; }
     echo "錄好 $1"
 }
 
@@ -46,7 +47,7 @@ timeout 3 .tools/qemu-arm/bin/qemu-system-arm -M olimex-stm32-h405 \
     -kernel build/qemu/rtos.bin -icount shift=3,align=off,sleep=off \
     -display none -monitor none -serial null \
     -d int -D /tmp/int.log 2>/dev/null
-grep -o 'taking pending nonsecure exception 1[145]' /tmp/int.log | uniq -c | head -7
+grep -o 'taking pending nonsecure exception 1[145]' /tmp/int.log | uniq -c | sed -n 1,7p
 C
 run asserts <<'C'
 tests/sh/test_rtos_asserts.sh

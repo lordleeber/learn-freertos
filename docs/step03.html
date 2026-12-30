@@ -170,7 +170,7 @@ details p { margin: .6rem 0 0; }
     -kernel build/qemu/rtos.bin -icount shift=3,align=off,sleep=off \
     -display none -monitor none -serial null \
     -d int -D /tmp/int.log 2&gt;/dev/null
-grep -o 'taking pending nonsecure exception 1[145]' /tmp/int.log | uniq -c | head -7</pre></div>
+grep -o 'taking pending nonsecure exception 1[145]' /tmp/int.log | uniq -c | sed -n 1,7p</pre></div>
 <div class="out"><p>實際輸出</p><pre>      1 taking pending nonsecure exception 11 <b class="mk">①</b>
       1 taking pending nonsecure exception 14 <b class="mk">②</b>
     500 taking pending nonsecure exception 15 <b class="mk">③</b>
@@ -217,12 +217,12 @@ grep -o 'taking pending nonsecure exception 1[145]' /tmp/int.log | uniq -c | hea
 <div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu &gt;/dev/null
 cmake --build --preset qemu --target freertos_kernel</pre></div>
 <div class="out"><p>實際輸出</p><pre>[1/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/croutine.c.obj
-[2/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/event_groups.c.obj
-[3/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/stream_buffer.c.obj
-[4/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/timers.c.obj
-[5/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/list.c.obj
-[6/10] Building C object freertos-kernel/portable/CMakeFiles/freertos_kernel_port.dir/GCC/ARM_CM4F/port.c.obj <b class="mk">①</b>
-[7/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/portable/MemMang/heap_4.c.obj <b class="mk">②</b>
+[2/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/stream_buffer.c.obj
+[3/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/event_groups.c.obj
+[4/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/list.c.obj
+[5/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/timers.c.obj
+[6/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/portable/MemMang/heap_4.c.obj <b class="mk">②</b>
+[7/10] Building C object freertos-kernel/portable/CMakeFiles/freertos_kernel_port.dir/GCC/ARM_CM4F/port.c.obj <b class="mk">①</b>
 [8/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/queue.c.obj
 [9/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/tasks.c.obj <b class="mk">③</b>
 [10/10] Linking C static library freertos-kernel/libfreertos_kernel.a</pre></div>
@@ -525,6 +525,7 @@ scripts/test_all.sh</pre></div>
 <tbody>
 <tr><td>心跳筆數、FPU 次數、大小不同</td><td>版本不對。用 <code>git log -1</code> 確認，再重編一次</td></tr>
 <tr><td><code>找不到 QEMU</code> 或 <code>找不到 ARM GCC</code></td><td>還沒跑 <code>scripts/setup.sh</code></td></tr>
+<tr><td>3.9 節的 heap 讀到 0</td><td>QEMU 還沒跑到那裡就被問了。把指令裡的 <code>sleep 1</code> 改長一點</td></tr>
 <tr><td>編譯訊息的順序不同</td><td>正常，編譯是平行的</td></tr>
 <tr><td>跑得比較慢</td><td>正常。只有模擬時間每次相同，真實時間看你的電腦</td></tr>
 </tbody>

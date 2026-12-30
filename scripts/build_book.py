@@ -18,6 +18,7 @@ WORK 讀工作目錄（PR 進行中），commit 讀 git 裡那一版（合併後
   @@LN 路徑 | 內容@@                只換成行號數字，給 SVG 圖用（圖裡不能有 HTML 標籤）
   @@CMD 名稱@@                      _src/out/<章>/ 裡錄下的指令
   @@OUT 名稱 | 1 2 5@@              錄下的輸出，在第 1、2、5 行的行尾依序加上 ①②③
+  @@OUT 名稱 | 甲 ; 乙@@            同上，但用內容找行。順序每次不同的輸出（例如編譯訊息）要用這種
 
 結束碼：0 正常；1 --check 發現不一致；2 模板或環境有問題。
 """
@@ -108,7 +109,11 @@ def recorded(chapter, kind, spec):
     if kind == "CMD":
         return f'<div class="cmd"><p>在 repo 根目錄執行</p><pre>{text}</pre></div>'
     lines = text.split("\n")
-    for i, n in enumerate(map(int, marks.split())):
+    if marks and not re.fullmatch(r"[\d\s]+", marks):
+        where = [find_line(lines, m.strip(), name) + 1 for m in marks.split(";")]
+    else:
+        where = [int(n) for n in marks.split()]
+    for i, n in enumerate(where):
         if not 1 <= n <= len(lines):
             raise BookError(f"{name} 只有 {len(lines)} 行，不能在第 {n} 行加編號")
         lines[n - 1] += f' <b class="mk">{chr(0x2460 + i)}</b>'

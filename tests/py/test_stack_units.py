@@ -15,9 +15,10 @@ CREATE_RE = re.compile(r"\bxTask(?:Create\w*|GenericCreate)\s*\(")
 
 
 def code_only(text):
-    """註解與字串換成空白，長度與換行不變，行號才對得上。"""
+    """註解、字串與字元常數換成空白，長度與換行不變，行號才對得上。"""
     blank = lambda m: re.sub(r"[^\n]", " ", m[0])  # noqa: E731
-    return re.sub(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"', blank, text, flags=re.S)
+    literals = r"""/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'"""
+    return re.sub(literals, blank, text, flags=re.S)
 
 
 def call_args(text, start):
@@ -33,12 +34,24 @@ def call_args(text, start):
     return args
 
 
+def is_stack_bytes(arg):
+    """整個參數就是一次 STACK_BYTES(...)：它的右括號必須是最後一個字元，前後都沒有別的運算。"""
+    head, depth = "STACK_BYTES(", 1
+    if not arg.startswith(head):
+        return False
+    for i in range(len(head), len(arg)):
+        depth += {"(": 1, ")": -1}.get(arg[i], 0)
+        if depth == 0:
+            return i == len(arg) - 1
+    return False
+
+
 def violations(text):
     code = code_only(text)
     return [(code.count("\n", 0, m.start()) + 1, args[2] if len(args) > 2 else "?")
             for m in CREATE_RE.finditer(code)
             for args in [call_args(code, m.end())]
-            if len(args) < 3 or not re.fullmatch(r"STACK_BYTES\(.*\)", args[2], re.S)]
+            if len(args) < 3 or not is_stack_bytes(args[2])]
 
 
 class Lint(unittest.TestCase):
@@ -47,6 +60,10 @@ class Lint(unittest.TestCase):
         self.assertEqual(violations(bad), [(2, "128")])
         self.assertTrue(violations("xTaskCreateStatic(f, n, configMINIMAL_STACK_SIZE, 0, 1, s, t);"))
         self.assertTrue(violations("xTaskCreate(f, n, 4 * STACK_BYTES(512), 0, 1, 0);"))
+        self.assertTrue(violations("xTaskCreate(f, n, STACK_BYTES(512) / (4), 0, 1, 0);"))
+
+    def test_quote_character_literal_does_not_hide_a_call(self):
+        self.assertTrue(violations("char q = '\"';\nxTaskCreate(f, n, 128, 0, 1, 0);\nputs(\"x\");"))
 
     def test_lint_accepts_stack_bytes_and_ignores_comments(self):
         self.assertEqual(violations("/* xTaskCreate(f, n, 1) */ xTaskCreate(f, g(1, 2), STACK_BYTES(8 * 64), 0, 1, 0);"), [])
