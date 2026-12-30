@@ -4,7 +4,7 @@
 
 - 規劃方法：[`project-bootstrap`](https://github.com/poyilee1030/mySkills/blob/main/project-bootstrap/SKILL.md)。step-1 合併之後，每一步用 [`step-execution`](https://github.com/poyilee1030/mySkills/blob/main/step-execution/SKILL.md) 執行。
 - 本文版本與相容性的查證日期：**2026-12-30**，來源編號 `[n]` 對應文末「查證來源」。
-- **目前進度：只有這份規劃。** 還沒有專案程式碼，也沒有任何東西在板子上跑過。
+- **目前進度：Step 1 的 QEMU 部分在雲端通過。** 使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
 - 2026-12-30 改版：主板由 STM32F103C8T6 換成 Black Pill，模擬器由 Renode 換成 QEMU，並多了一步「上板總驗」（Step 9），理由見第 7 節 D6～D8。
 
 ## 1. 專案目標
@@ -229,13 +229,13 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 **目標**：一台新的 Ubuntu 24.04 照著 repo 就能編出兩個韌體，並在 QEMU 上自動跑完裸機基線。這一步不放 FreeRTOS。
 
-- [ ] 骨架：README、LICENSE、`.gitignore`、`CLAUDE.md`（build／test 指令、PR 流程）、`docs/baseline.md`、`docs/protocol.md`
-- [ ] `scripts/setup.sh`：安裝 2.2 節標「Step 1」的版本，核對 checksum，抓第三方原始碼到固定 commit
-- [ ] CMake 專案，明寫 `-std=c11 -Wall -Wextra -Werror`（G8），一次編出 `qemu` 與 `blackpill`
-- [ ] 自己寫連結腳本：512 KB flash、128 KB SRAM，兩個韌體共用（G1）
-- [ ] 硬體層：時脈與按鍵分成 `board/qemu/`、`board/blackpill/` 兩份，其他共用（G2）。`blackpill` 先用開機預設的 16 MHz，PLL 留給 Step 2
-- [ ] 裸機韌體：主迴圈閃兩個 LED（半週期 200 ms 與 700 ms）、輪詢按鍵、送 UART 事件，並刻意放一段 50 ms 的阻塞工作
-- [ ] `scripts/sim_test.sh` 與 `scripts/check_log.py`
+- [x] 骨架：README、LICENSE、`.gitignore`、`CLAUDE.md`（build／test 指令、PR 流程）、`docs/baseline.md`、`docs/protocol.md`
+- [x] `scripts/setup.sh`：安裝 2.2 節標「Step 1」的版本，核對 checksum，抓第三方原始碼到固定 commit
+- [x] CMake 專案，明寫 `-std=c11 -Wall -Wextra -Werror`（G8），一次編出 `qemu` 與 `blackpill`
+- [x] 自己寫連結腳本：512 KB flash、128 KB SRAM，兩個韌體共用（G1）
+- [x] 硬體層：時脈與按鍵分成 `board/qemu/`、`board/blackpill/` 兩份，其他共用（G2）。`blackpill` 先用開機預設的 16 MHz，PLL 留給 Step 2
+- [x] 裸機韌體：主迴圈閃兩個 LED（半週期 200 ms 與 700 ms）、輪詢按鍵、送 UART 事件，並刻意放一段 50 ms 的阻塞工作
+- [x] `scripts/sim_test.sh` 與 `scripts/check_log.py`
 - [ ] 完成 2.5 節的盤點，把結果填回本檔（使用者）
 
 **驗收**
@@ -246,6 +246,8 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - [PC] LED 事件要和 QEMU 記下的暫存器寫入一致。
 - [PC] 同一個測試跑兩次，UART 輸出逐字相同。
 - [PC] 腳本正常結束、逾時、被中斷三種情況之後，都沒有殘留程序。
+
+**現況**：以上 [PC] 驗收在雲端的 Ubuntu 24.04 通過，數字在 [`docs/baseline.md`](docs/baseline.md)。使用者還要做兩件事：在自己的電腦照 README 重建一次、完成 2.5 節的盤點。
 
 ### Step 2：上板與實機基線
 
@@ -311,7 +313,7 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 **驗收**
 
 - [PC] 去彈跳的單元測試涵蓋：正常按、抖動、長按、放開時抖動。
-- [PC] QEMU 按 100 次，PC 端收到 100 筆，序號連續；與 Step 1 的裸機遺失數並列。
+- [PC] QEMU 按 100 次，PC 端收到 100 筆，序號連續；與 Step 1 裸機的 12 次漏接並列。
 - [PC] 不該觸發的邊緣進到 ISR 時，不會多算一次。
 - [PC] 負向測試：把 EXTI0 優先權改成 4，核心的 assert 必須抓到。
 

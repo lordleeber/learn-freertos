@@ -1,0 +1,192 @@
+"""check_log.py 的測試。輸入照 docs/protocol.md 手寫，不經過韌體。"""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import check_log as cl  # noqa: E402
+
+
+def line(seq, ms, evt, *args):
+    body = ",".join([str(seq), str(ms), evt, *map(str, args)])
+    x = 0
+    for ch in body.encode():
+        x ^= ch
+    return f"${body}*{x:02X}"
+
+
+def log(*events):
+    """events: (ms, evt, args...)，序號自動編。"""
+    return [line(i, *e) for i, e in enumerate(events)]
+
+
+BOOT = (0, "BOOT", "qemu-h405", 168000000, 1)
+
+
+class Parse(unittest.TestCase):
+    def test_documented_example(self):
+        r = cl.parse_line("$12,3400,LED,0,1*48")
+        self.assertEqual((r.seq, r.ms, r.evt, r.args), (12, 3400, "LED", ("0", "1")))
+
+    def test_rejects_bad_checksum(self):
+        with self.assertRaises(cl.BadLine):
+            cl.parse_line("$12,3400,LED,0,1*49")
+
+    def test_rejects_malformed(self):
+        for bad in ("", "$", "12,0,LED*00", "$1,2*1F", "$1,x,LED*00", "$1,2,LED", "$1,2,LED*zz"):
+            with self.subTest(bad), self.assertRaises(cl.BadLine):
+                cl.parse_line(bad)
+
+    def test_rejects_too_long(self):
+        with self.assertRaises(cl.BadLine):
+            cl.parse_line(line(1, 2, "LED", "9" * 60))
+
+
+class Stream(unittest.TestCase):
+    def errs(self, lines, **kw):
+        return cl.check(lines, **kw).errors
+
+    def test_clean_log_passes(self):
+        self.assertEqual(self.errs(log(BOOT, (200, "LED", 0, 1), (400, "LED", 0, 0))), [])
+
+    def test_empty_log_fails(self):
+        self.assertTrue(self.errs([]))
+
+    def test_corrupt_line_fails(self):
+        lines = log(BOOT, (200, "LED", 0, 1))
+        lines[1] = lines[1].replace("LED", "LEE")
+        self.assertTrue(any("檢查碼" in e for e in self.errs(lines)))
+
+    def test_missing_seq_fails(self):
+        lines = log(BOOT, (200, "LED", 0, 1), (400, "LED", 0, 0))
+        del lines[1]
+        self.assertTrue(any("序號" in e for e in self.errs(lines)))
+
+    def test_log_must_start_with_boot(self):
+        self.assertTrue(any("BOOT" in e for e in self.errs(log((0, "LED", 0, 1)))))
+
+    def test_second_boot_is_a_reset(self):
+        lines = log(BOOT, (200, "LED", 0, 1)) + log(BOOT)
+        self.assertTrue(any("重啟" in e for e in self.errs(lines)))
+
+    def test_time_going_backwards_fails(self):
+        self.assertTrue(any("時間" in e for e in self.errs(log(BOOT, (200, "LED", 0, 1), (199, "LED", 1, 1)))))
+
+    def test_unknown_event_fails(self):
+        self.assertTrue(any("不認得" in e for e in self.errs(log(BOOT, (1, "NOPE")))))
+
+    def test_bad_arguments_are_reported_not_crashed_on(self):
+        for bad in ((5, "LED", "x", 1), (5, "LED", 7, 1), (5, "LED", 0, 2), (5, "LED", 1), (5, "BTN", "")):
+            with self.subTest(bad):
+                r = cl.check(log(BOOT, bad), presses=[(1, 2)], gpio=[])
+                self.assertTrue(any("參數" in e for e in r.errors))
+
+    def test_wrong_protocol_version_fails(self):
+        self.assertTrue(any("版本" in e for e in self.errs(log((0, "BOOT", "x", 1, 2)))))
+
+
+class Buttons(unittest.TestCase):
+    PRESSES = [(100, 120), (300, 320), (500, 520)]
+
+    def run_(self, *events, allow=False):
+        return cl.check(log(BOOT, *events, (1000, "LED", 0, 1)), presses=self.PRESSES,
+                        allow_missed_in_work=allow)
+
+    def test_all_received(self):
+        r = self.run_((105, "BTN", 1), (121, "BTN", 0), (300, "BTN", 1), (321, "BTN", 0),
+                      (520, "BTN", 1), (521, "BTN", 0))
+        self.assertEqual(r.errors, [])
+        self.assertEqual((r.pressed, r.received, r.missed), (3, 3, []))
+
+    def test_missed_fails_by_default(self):
+        r = self.run_((105, "BTN", 1), (121, "BTN", 0), (505, "BTN", 1), (521, "BTN", 0))
+        self.assertEqual(r.missed, [(300, 320)])
+        self.assertTrue(any("漏接" in e for e in r.errors))
+
+    def test_missed_inside_work_is_known_defect_when_allowed(self):
+        ev = [(105, "BTN", 1), (121, "BTN", 0), (290, "WORK", 1), (340, "WORK", 0),
+              (505, "BTN", 1), (521, "BTN", 0)]
+        self.assertEqual(self.run_(*ev, allow=True).errors, [])
+        self.assertTrue(self.run_(*ev, allow=False).errors)
+
+    def test_missed_outside_work_is_never_allowed(self):
+        r = self.run_((105, "BTN", 1), (121, "BTN", 0), (310, "WORK", 1), (360, "WORK", 0),
+                      (505, "BTN", 1), (521, "BTN", 0), allow=True)
+        self.assertTrue(any("無法用阻塞工作解釋" in e for e in r.errors))
+
+    def test_missed_press_ending_right_after_work_is_explained(self):
+        # WORK,0 之後主迴圈先睡 1 ms 才讀按鍵，所以在 e+1 放開（不含）的按鍵也看不到
+        base = [(105, "BTN", 1), (121, "BTN", 0), (290, "WORK", 1)]
+        tail = [(505, "BTN", 1), (521, "BTN", 0)]
+        self.assertEqual(self.run_(*base, (319, "WORK", 0), *tail, allow=True).errors, [])
+        self.assertTrue(self.run_(*base, (318, "WORK", 0), *tail, allow=True).errors)
+
+    def test_lost_release_fails(self):
+        r = self.run_((105, "BTN", 1), (300, "BTN", 1), (321, "BTN", 0), (505, "BTN", 1), (521, "BTN", 0))
+        self.assertTrue(any("沒有交替" in e for e in r.errors))
+
+    def test_release_reported_before_it_happened_fails(self):
+        r = self.run_((105, "BTN", 1), (110, "BTN", 0), (300, "BTN", 1), (321, "BTN", 0),
+                      (505, "BTN", 1), (521, "BTN", 0))
+        self.assertTrue(any("太早" in e for e in r.errors))
+
+    def test_release_without_press_fails(self):
+        r = self.run_((50, "BTN", 0), (105, "BTN", 1), (121, "BTN", 0), (300, "BTN", 1), (321, "BTN", 0),
+                      (505, "BTN", 1), (521, "BTN", 0))
+        self.assertTrue(any("沒有交替" in e for e in r.errors))
+
+    def test_spurious_press_fails(self):
+        r = self.run_((105, "BTN", 1), (121, "BTN", 0), (200, "BTN", 1), (210, "BTN", 0),
+                      (300, "BTN", 1), (321, "BTN", 0), (505, "BTN", 1), (521, "BTN", 0))
+        self.assertTrue(any("多出" in e for e in r.errors))
+
+    def test_one_press_counted_twice_fails(self):
+        r = self.run_((105, "BTN", 1), (110, "BTN", 0), (112, "BTN", 1), (121, "BTN", 0),
+                      (300, "BTN", 1), (321, "BTN", 0), (505, "BTN", 1), (521, "BTN", 0))
+        self.assertTrue(any("多出" in e for e in r.errors))
+
+    def test_log_ending_before_last_press_fails(self):
+        r = cl.check(log(BOOT, (105, "BTN", 1), (121, "BTN", 0)), presses=self.PRESSES)
+        self.assertTrue(any("提早結束" in e for e in r.errors))
+
+
+class Gpio(unittest.TestCase):
+    INIT = ["GPIOC: unimplemented device write (size 4, offset 0x018, value 0x00002000)",
+            "GPIOB: unimplemented device write (size 4, offset 0x018, value 0x00010000)"]
+    LED0_ON = "GPIOC: unimplemented device write (size 4, offset 0x018, value 0x20000000)"
+    LED1_ON = "GPIOB: unimplemented device write (size 4, offset 0x018, value 0x00000001)"
+    NOISE = "GPIOC: unimplemented device write (size 4, offset 0x000, value 0x04000000)"
+    LOG = log(BOOT, (200, "LED", 0, 1), (700, "LED", 1, 1))
+
+    def errs(self, gpio):
+        return cl.check(self.LOG, gpio=gpio).errors
+
+    def test_matching_writes_pass(self):
+        self.assertEqual(self.errs([*self.INIT, self.NOISE, self.LED0_ON, self.LED1_ON]), [])
+
+    def test_extra_writes_after_log_end_are_fine(self):
+        self.assertEqual(self.errs([*self.INIT, self.LED0_ON, self.LED1_ON, self.LED0_ON]), [])
+
+    def test_claimed_but_not_written_fails(self):
+        self.assertTrue(any("暫存器" in e for e in self.errs([*self.INIT, self.LED0_ON])))
+
+    def test_wrong_polarity_fails(self):
+        wrong = self.LED0_ON.replace("0x20000000", "0x00002000")
+        self.assertTrue(self.errs([*self.INIT, wrong, self.LED1_ON]))
+
+    def test_missing_init_fails(self):
+        self.assertTrue(self.errs([self.LED0_ON, self.LED1_ON]))
+
+
+class LedStats(unittest.TestCase):
+    def test_half_periods(self):
+        r = cl.check(log(BOOT, (200, "LED", 0, 1), (400, "LED", 0, 0), (650, "LED", 0, 1), (800, "LED", 0, 0)))
+        self.assertEqual(r.led_intervals[0], [200, 250, 150])
+
+    def test_toggle_must_alternate(self):
+        r = cl.check(log(BOOT, (200, "LED", 0, 1), (400, "LED", 0, 1)))
+        self.assertTrue(any("沒有交替" in e for e in r.errors))
+
+
+if __name__ == "__main__":
+    unittest.main()
