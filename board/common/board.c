@@ -1,4 +1,5 @@
 #include "board.h"
+#include "experiment.h"
 #include "port.h"
 #include "stm32f4xx.h"
 #include "time_base.h"
@@ -59,6 +60,9 @@ uint32_t board_hclk_hz(void)
     return s_hclk_hz;
 }
 
+static uint32_t s_us_last;
+static uint64_t s_us_total;
+
 void board_us_init(void)
 {
     RCC->APB1ENR |= RCC_APB1ENR_TIM5EN;
@@ -66,12 +70,18 @@ void board_us_init(void)
     TIM5->PSC = port_timer_hz() / 1000000u - 1u; /* 除頻之後每 1 微秒加 1 */
     TIM5->ARR = 0xFFFFFFFFu;                     /* TIM5 是 32 位元的，數到底才歸零 */
     TIM5->EGR = TIM_EGR_UG;                      /* 讓上面的除頻馬上生效，計數也從 0 開始 */
+    TIM5->CNT = US_COUNTER_START;
+    s_us_last = US_COUNTER_START;
     TIM5->CR1 = TIM_CR1_CEN;
 }
 
-uint32_t board_us(void)
+uint64_t board_us(void)
 {
-    return TIM5->CNT;
+    uint32_t now = TIM5->CNT;
+
+    s_us_total += now - s_us_last; /* 無號數相減，中間歸零過一次也還是對的 */
+    s_us_last = now;
+    return s_us_total;
 }
 
 void board_idle(void)

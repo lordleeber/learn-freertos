@@ -331,7 +331,9 @@ def _check_halt(res, expect_assert, expect_fault):
         res.errors.append(f"韌體停機：{fault}")
     if expect_fault and fault != expect_fault:
         res.errors.append(f"應該停機並回報 {expect_fault}，實際是 {fault or '沒有停機'}")
-    if where != expect_assert and not (where and expect_fault):
+    if halt and not fault:
+        res.errors.append("停機時沒有先說種類與 task（FAULT）")
+    if where != expect_assert and (expect_assert or not expect_fault):
         res.errors.append(f"韌體停在 assert：{where}" if where else "韌體沒有停在 assert")
         if expect_assert and where:
             res.errors.append(f"應該停在 {expect_assert}")
@@ -364,8 +366,12 @@ def _check_status(res, minimum):
     # 紀錄可能停在最後一次回報的中間，那一次不算
     complete = [(s, t) for s, t in reports if len(t) == int(s.args[1])]
     res.status = len(complete)
-    for stat, tasks in complete:
+    for i, (stat, tasks) in enumerate(complete):
         window = int(stat.args[0])
+        # 微秒來自 TIM5，毫秒來自 SysTick，兩個計時器要走得一樣快
+        elapsed = stat.ms - (complete[i - 1][0].ms if i else 0)
+        if abs(window / 1000 - elapsed) > max(elapsed, 1) * 0.01:
+            res.errors.append(f"{stat.ms} ms 的狀態回報說這段是 {window} 微秒，時間戳記卻過了 {elapsed} ms")
         total = sum(int(t.args[2]) for t in tasks)
         res.heap_min = int(stat.args[3])
         if not window or abs(total / window - 1) > 0.01:

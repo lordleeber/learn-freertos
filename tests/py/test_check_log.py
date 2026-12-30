@@ -383,7 +383,8 @@ class Beats(unittest.TestCase):
 
 
 class Asserts(unittest.TestCase):
-    LINES = log(BOOT, (0, "ASSERT", "port.c", 343))
+    HALT = [(0, "FAULT", "ASSERT", "main"), (0, "ASSERT", "port.c", 343)]
+    LINES = log(BOOT, *HALT)
 
     def test_assert_fails_and_says_where(self):
         self.assertTrue(any("port.c:343" in e for e in cl.check(self.LINES).errors))
@@ -400,11 +401,16 @@ class Asserts(unittest.TestCase):
         self.assertTrue(cl.check(log(BOOT, (500, "BEAT", 0)), expect_assert="port.c:343").errors)
 
     def test_firmware_must_stop_after_assert(self):
-        lines = log(BOOT, (0, "ASSERT", "port.c", 343), (500, "BEAT", 0))
+        lines = log(BOOT, *self.HALT, (500, "BEAT", 0))
         self.assertTrue(any("沒有停住" in e for e in cl.check(lines, expect_assert="port.c:343").errors))
 
+    def test_assert_without_saying_who_fails(self):
+        lines = log(BOOT, self.HALT[1])
+        self.assertTrue(any("沒有先說" in e for e in cl.check(lines, expect_assert="port.c:343").errors))
+
     def test_line_cut_short_by_the_assert_is_reported(self):
-        lines = [line(0, *BOOT), "$1,500,BE", line(2, 500, "ASSERT", "port.c", 888)]
+        lines = [line(0, *BOOT), "$1,500,BE", line(2, 500, "FAULT", "ASSERT", "isr22"),
+                 line(3, 500, "ASSERT", "port.c", 888)]
         errors = cl.check(lines).errors
         self.assertTrue(any("格式不對" in e for e in errors))
         self.assertTrue(any("port.c:888" in e for e in errors))
@@ -451,6 +457,11 @@ class Faults(unittest.TestCase):
         self.assertEqual(self.errs(self.ASSERT, expect_assert="work.c:12"), [])
         self.assertTrue(self.errs(self.ASSERT, expect_assert="work.c:13"))
 
+    def test_line_and_task_can_be_expected_together(self):
+        self.assertEqual(self.errs(self.ASSERT, expect_assert="work.c:12", expect_fault="ASSERT:culprit"), [])
+        self.assertTrue(self.errs(self.ASSERT, expect_assert="work.c:13", expect_fault="ASSERT:culprit"))
+        self.assertTrue(self.errs(self.ASSERT, expect_assert="work.c:12", expect_fault="ASSERT:main"))
+
     def test_registers_must_be_eight_hex_digits(self):
         bad = [self.STACK[0], (900, "REGS", "8001234", "08000abd"), self.STACK[2]]
         self.assertTrue(any("參數" in e for e in self.errs(bad, expect_fault="STACK:culprit")))
@@ -478,6 +489,11 @@ class Status(unittest.TestCase):
     def test_cpu_total_must_be_100_percent_within_1(self):
         self.assertTrue(any("CPU" in e for e in self.run_(self.report(1000), self.report(2000, idle=835000)).errors))
         self.assertTrue(any("CPU" in e for e in self.run_(self.report(1000), self.report(2000, idle=865000)).errors))
+
+    def test_microseconds_must_match_the_milliseconds(self):
+        # 兩個計時器各走各的，少算的那一段會一起從分子與分母消失，百分比看不出來
+        short = self.report(2000, window=870000, work=130500, idle=739500)
+        self.assertTrue(any("微秒" in e for e in self.run_(self.report(1000), short).errors))
 
     def test_no_stack_left_fails(self):
         self.assertTrue(any("stack" in e for e in self.run_(self.report(1000), self.report(2000, margin=0)).errors))

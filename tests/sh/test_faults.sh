@@ -6,6 +6,8 @@
 #   heap        要一塊 heap 給不起的記憶體
 #   cpu         讀一個不存在的位址
 #   assert      configASSERT 不成立
+#   low_stack   stack 只剩幾十 bytes 時 assert：剩下的空間不夠，也要把話說完
+#   cpu_main    排程器啟動之前 main() 就出事：不能說成 stack 溢位，也不能怪罪還沒開始的 task
 #   isr         中斷裡發生 assert：要說是哪個中斷，不能怪罪剛好被打斷的 task
 # 對照組（拿掉護欄）：
 #   stack_bare、stack_skip_bare：說不出是誰，或根本沒發現
@@ -31,7 +33,9 @@ run stack 'FAULT_TRIGGER=FAULT_STACK_FILL' --expect-fault STACK:culprit &
 run stack_skip 'FAULT_TRIGGER=FAULT_STACK_SKIP' --expect-fault STACK:culprit &
 run heap 'FAULT_TRIGGER=FAULT_HEAP' --expect-fault HEAP:culprit &
 run cpu 'FAULT_TRIGGER=FAULT_CPU' --expect-fault CPU:culprit &
+run cpu_main 'FAULT_TRIGGER=FAULT_CPU_MAIN' --expect-fault CPU:main &
 wait
+run low_stack 'FAULT_TRIGGER=FAULT_LOW_STACK' --expect-fault ASSERT:culprit &
 run assert 'FAULT_TRIGGER=FAULT_ASSERT' --expect-fault ASSERT:culprit &
 run isr 'FAULT_TRIGGER=FAULT_ISR;BUTTON_IRQ_PRIO=4;BUTTON_IRQ_CHECK_PENDING=0' --expect-fault ASSERT:isr22 &
 LIMIT=8 run stack_bare 'FAULT_TRIGGER=FAULT_STACK_FILL;STACK_GUARD=0' --expect-fault STACK:culprit &
@@ -39,15 +43,24 @@ run stack_hook 'FAULT_TRIGGER=FAULT_STACK_FILL;STACK_GUARD=0;FAULT_TASK_FIRST=0'
 run stack_skip_bare 'FAULT_TRIGGER=FAULT_STACK_SKIP;STACK_GUARD=0' --expect-fault STACK:culprit &
 wait
 
-for name in stack stack_skip heap cpu assert isr stack_hook; do
+for name in stack stack_skip heap cpu assert low_stack cpu_main isr stack_hook; do
     expect_code "$name" 0
     echo "$name：$(grep -o 'FAULT,[^*]*' "$WORK/$name.sim/uart.log")"
 done
+# 沒有護欄時要真的「說不出是誰」，而不是編不過或沒跑起來。
+# 2 是逾時：韌體停住了，卻什麼都沒說；1 是判定不通過：沒有人發現，或很晚才在別的地方出事
+expect_code stack_bare 2
+expect_code stack_skip_bare 1
 for name in stack_bare stack_skip_bare; do
-    [[ $(<"$WORK/$name.code") != 0 ]] || fail "$name：沒有護欄也通過，代表護欄沒有作用"
-    # 2 是逾時：韌體停住了，卻什麼都沒說；1 是判定不通過：跑完了，沒有人發現出事
-    [[ $(<"$WORK/$name.code") == 2 ]] && what='沒有任何訊息就停了' || what='沒被發現，照常執行'
-    echo "$name（沒有護欄）：$what，最後一行是 $(tail -n 1 "$WORK/$name.sim/uart.log")"
+    log=$WORK/$name.sim/uart.log
+    ! grep -q 'FAULT,STACK,culprit' "$log" || fail "$name：沒有護欄也抓得到，代表護欄沒有作用"
+    (($(tail -n 1 "$log" | cut -d, -f2) >= 1000)) || fail "$name：還沒到出事的時間就停了"
+    if late=$(grep FAULT "$log"); then
+        IFS=, read -r _ ms _ kind who <<<"${late%\**}"
+        echo "$name（沒有護欄）：$((ms - 1000)) ms 之後才出事，而且報成 $kind,$who"
+    else
+        echo "$name（沒有護欄）：沒有任何訊息，最後一行是 $(tail -n 1 "$log")"
+    fi
 done
 
 # 回報的 PC 要真的指到出事的那個函式
@@ -58,7 +71,9 @@ echo "cpu：PC $pc 在 $where()"
 for name in stack stack_skip cpu heap; do echo "== $name"; grep -A3 FAULT "$WORK/$name.sim/uart.log"; done
 
 # 正式版不能留著觸發故障的程式
-! "$NM" "$ROOT/build/qemu/rtos.elf" | grep -q culprit || fail "主程式裡還有觸發故障的程式"
+"$NM" "$ROOT/build/qemu/rtos.elf" >"$WORK/symbols" || fail "讀不到 rtos.elf 的符號"
+grep -q fault_trigger_start "$WORK/symbols" || fail "符號表不完整"
+! grep culprit "$WORK/symbols" || fail "主程式裡還有觸發故障的程式"
 
 # 一個函式的區域變數比護欄還大，就可能整個跨過去，所以編譯時要擋下來
 printf '%s\n' '#include <stdint.h>' 'void big_frame(void);' \

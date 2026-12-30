@@ -13,20 +13,28 @@
 
 _Static_assert(__NVIC_PRIO_BITS == 4, "FreeRTOSConfig.h 的 5 << 4 是照 4 位元算的");
 
-/* 目前是哪個 task。排程器啟動前還沒有人在執行，核心記的是「等一下第一個要跑的」，不能拿來怪罪 */
-static const char *current_task(void)
+/* 用哪一個 stack，就知道是誰在執行：task 用 PSP，main() 和中斷用 MSP。
+ * 不能問核心「排程器啟動了沒」：它在第一個 task 真的開始之前，就先記成已經啟動，
+ * 那段時間出事會怪罪還沒開始的 task */
+static const char *owner(bool uses_psp)
 {
-    return xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED ? "main" : pcTaskGetName(NULL);
+    return uses_psp ? pcTaskGetName(NULL) : "main";
+}
+
+/* 現在這一刻用的是不是 task 的 stack。在中斷裡一定是否 */
+static bool on_task_stack(void)
+{
+    return (__get_CONTROL() & CONTROL_SPSEL_Msk) != 0u;
 }
 
 /* exception 是出事當時的例外編號：0 代表在 task 裡，其他代表在中斷裡。
  * 在中斷裡出事時，「目前的 task」只是剛好被打斷的那一個，所以改報 isr 加編號 */
-static const char *who(uint32_t exception)
+static const char *who(uint32_t exception, bool uses_psp)
 {
     static char name[] = "isr000";
 
     if (exception == 0u) {
-        return current_task();
+        return owner(uses_psp);
     }
     if (exception < 100u) { /* F411 最大的編號是 16 + 85 = 101，這裡用到的都在兩位數以內 */
         name[3] = (char)('0' + exception / 10u);
@@ -51,6 +59,8 @@ static void begin(const char *kind, const char *name)
         }
     }
     entered = true;
+    /* 出事的 task 可能只剩幾十 bytes 的 stack。之後不會再回去執行它，護欄那 128 bytes 就讓給這份報告用 */
+    stack_guard_off();
     event_fault(kind, name);
 }
 
@@ -62,7 +72,7 @@ static _Noreturn void halt(void)
 
 _Noreturn void fault_assert(const char *file, int line)
 {
-    begin("ASSERT", who(__get_IPSR()));
+    begin("ASSERT", who(__get_IPSR(), on_task_stack()));
     event_assert(file, (uint32_t)line);
     halt();
 }
@@ -70,7 +80,7 @@ _Noreturn void fault_assert(const char *file, int line)
 /* 名稱與參數由核心規定：pvPortMalloc() 給不出記憶體時呼叫，包括建立 task、queue 的時候。 */
 void vApplicationMallocFailedHook(void)
 {
-    begin("HEAP", current_task());
+    begin("HEAP", owner(on_task_stack()));
     event_heap(xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
     halt();
 }
@@ -97,6 +107,8 @@ void fault_from_cpu(const struct saved_regs *regs, uint32_t exc_return)
     uint32_t cfsr = SCB->CFSR; /* 原因，每個位元代表一種 */
     uint32_t hfsr = SCB->HFSR;
     uint32_t address = 0; /* 碰了哪個位址，不一定知道 */
+    bool guard = false;   /* 是不是撞到護欄 */
+    bool uses_psp = (exc_return & 4u) != 0u; /* 第 2 位元：出事時用的是哪一個 stack */
     /* 連存這 8 個暫存器都失敗，代表 stack 已經沒有空間，regs 的內容不能相信 */
     bool saved = (cfsr & (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk)) == 0u;
     /* EXC_RETURN 的第 3 位元：1 代表出事時在 task 裡，0 代表在中斷裡 */
@@ -104,13 +116,16 @@ void fault_from_cpu(const struct saved_regs *regs, uint32_t exc_return)
 
     if ((cfsr & SCB_CFSR_MMARVALID_Msk) != 0u) {
         address = SCB->MMFAR;
+        guard = stack_guard_hit(address);
     } else if ((cfsr & SCB_CFSR_BFARVALID_Msk) != 0u) {
         address = SCB->BFAR;
     }
-    if (!saved || stack_guard_hit(address)) {
-        begin("STACK", current_task()); /* 護欄永遠屬於目前的 task，就算是核心在中斷裡撞到的 */
+    if (guard) {
+        begin("STACK", owner(true)); /* 護欄永遠屬於目前的 task，就算是核心在中斷裡撞到的 */
+    } else if (!saved) {
+        begin("STACK", owner(uses_psp));
     } else {
-        begin("CPU", who(exception));
+        begin("CPU", who(exception, uses_psp));
     }
     event_regs(saved ? regs->pc : 0u, saved ? regs->lr : 0u, cfsr, hfsr, address);
     halt();

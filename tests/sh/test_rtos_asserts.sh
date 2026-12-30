@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 故意把核心接錯，每一種都必須停在該停的那一行 assert，而且 PC 端收得到檔名與行號。
+# 這時排程器還沒把 CPU 交給任何 task，所以出事的要報 main。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 PORT_C=$ROOT/third_party/freertos-kernel/portable/GCC/ARM_CM4F/port.c
@@ -19,7 +20,7 @@ expect_halt() {
     shift 2
     build_variant "$name" rtos "$@"
     SIM_FIRMWARE=$WORK/$name/rtos.bin SIM_UNTIL_MS=2000 SIM_LIMIT_S=20 \
-        "$ROOT/scripts/sim_test.sh" "$WORK/$name.sim" --expect-assert "$where" >"$WORK/$name.out" 2>&1 ||
+        "$ROOT/scripts/sim_test.sh" "$WORK/$name.sim" --expect-assert "$where" --expect-fault ASSERT:main >"$WORK/$name.out" 2>&1 ||
         { cat "$WORK/$name.out" "$WORK/$name.sim/uart.log" >&2; fail "$name：沒有停在 $where"; }
     echo "$name：停在 $where"
 }

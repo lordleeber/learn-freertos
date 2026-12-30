@@ -45,6 +45,13 @@ void stack_guard_set(const void *stack_base)
     MPU->RBAR = s_guard | MPU_RBAR_VALID_Msk | GUARD_REGION;
 }
 
+void stack_guard_off(void)
+{
+    MPU->CTRL = 0;
+    __DSB();
+    __ISB();
+}
+
 uint32_t stack_guard_cost(const void *stack_base)
 {
     return STACK_GUARD ? guard_start(stack_base) + STACK_GUARD_BYTES - (uint32_t)stack_base : 0u;

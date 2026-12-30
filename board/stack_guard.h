@@ -17,6 +17,8 @@
 void stack_guard_init(void);
 /* 換 task 時呼叫。stack_base 是新 task 的 stack 最低的位址。 */
 void stack_guard_set(const void *stack_base);
+/* 關掉護欄。出事之後要在同一個 stack 上送報告時用。 */
+void stack_guard_off(void);
 /* 護欄吃掉幾 bytes：從 stack 最低處到護欄上緣，這段 task 不能用。 */
 uint32_t stack_guard_cost(const void *stack_base);
 /* 這個位址是不是落在目前的護欄裡。 */

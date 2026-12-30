@@ -80,6 +80,8 @@
 #define configUSE_TRACE_FACILITY 1 /* 有這個才能用 uxTaskGetSystemState() 一次讀出所有 task 的狀態 */
 /* 核心每次換 task 時讀一次微秒計數，累加到剛剛離開的 task 身上 */
 #define configGENERATE_RUN_TIME_STATS 1
+/* 核心只在「新的計數比舊的大」時才累加，所以計數不能歸零。32 位元的微秒 71.6 分鐘就歸零一次 */
+#define configRUN_TIME_COUNTER_TYPE uint64_t
 #define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS() board_us_init()
 #define portGET_RUN_TIME_COUNTER_VALUE() board_us()
 

@@ -13,6 +13,7 @@ void fault_trigger_start(void)
 
 #else
 
+#include "stack_guard.h"
 #include "stm32f4xx.h"
 
 /* 每一層都把自己的區域變數寫滿 */
@@ -35,6 +36,18 @@ static __attribute__((noinline)) uint32_t culprit_skip(uint32_t depth)
     return (depth == 0u ? 0u : culprit_skip(depth - 1u)) + local[23];
 }
 
+/* 一直往下呼叫，直到護欄以上只剩幾十 bytes 才出事 */
+static __attribute__((noinline)) uint32_t culprit_low(uint32_t usable_from)
+{
+    volatile uint32_t local[4] = {0};
+
+    if ((uint32_t)local > usable_from + 100u) {
+        return culprit_low(usable_from) + local[0];
+    }
+    configASSERT(local[0] != 0u);
+    return local[0];
+}
+
 static void culprit_task(void *arg)
 {
     (void)arg;
@@ -55,6 +68,13 @@ static void culprit_task(void *arg)
     case FAULT_ASSERT:
         configASSERT(FAULT_TRIGGER == FAULT_NONE);
         break;
+    case FAULT_LOW_STACK: {
+        static TaskStatus_t me; /* 放在 stack 上會佔掉不少，影響剩下的量 */
+
+        vTaskGetInfo(NULL, &me, pdFALSE, eRunning);
+        (void)culprit_low((uint32_t)me.pxStackBase + stack_guard_cost(me.pxStackBase));
+        break;
+    }
     case FAULT_ISR:
         NVIC_SetPendingIRQ(EXTI0_IRQn); /* 不必真的按，直接讓按鍵的中斷進來 */
         break;
@@ -68,6 +88,10 @@ static void culprit_task(void *arg)
 
 void fault_trigger_start(void)
 {
+    if (FAULT_TRIGGER == FAULT_CPU_MAIN) {
+        __asm__("udf #0"); /* 保留給「一定是錯的」指令 */
+    }
+
     BaseType_t ok = xTaskCreate(culprit_task, "culprit", STACK_BYTES(1024), NULL, PRIO_BEAT, NULL);
 
     configASSERT(ok == pdPASS);
