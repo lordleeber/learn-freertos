@@ -56,7 +56,7 @@
 <li><b class="mk">⑤</b> 不過按下只認得 87 次。queue 沒有丟東西，問題在別的地方，見 <a href="#s4">8.4 節</a>。</li>
 <li><b class="mk">⑥</b> notification 版：收下 317 個，只處理 290 個。注意「丟掉」仍然寫 0，因為<strong>它根本不知道自己蓋掉了東西</strong>。</li>
 <li><b class="mk">⑦</b> 放開比按下多一次：有一筆「按下」被後面的訊息蓋掉了。</li>
-<li><b class="mk">⑧</b> 省下的記憶體只有 96 bytes。</li>
+<li><b class="mk">⑧</b> 省下的 SRAM 只有 88 bytes，flash 還變多了。</li>
 </ol>
 
 <h2 id="s2">8.2　不見的是哪幾筆</h2>
@@ -89,7 +89,8 @@
 <h2 id="s3">8.3　程式差在哪裡</h2>
 <p>用的人只看到「送」和「收」。底下換一種做法，<code>app/button.c</code> 完全不必改：</p>
 @@CODE app/link.c | /* queue：另外建立一個物件 | bool link_send(uint8_t msg) | queue 版：先建立一個物件 | xQueueCreate@@
-@@CODE app/link.c | /* notification：每個 task 自己身上 | bool link_send_from_isr(uint8_t msg, BaseType_t *woken) | notification 版：指名給某個 task | s_receiver = receiver ; eSetValueWithOverwrite@@
+@@CODE app/link.c | /* notification：每個 task 自己身上 | bool link_send_from_isr(uint8_t msg, BaseType_t *woken) | notification 版：指名給某個 task | s_receiver = receiver ; pack(msg), eSetValueWithOverwrite@@
+<p><code>pack()</code> 不是 notification 規定要有的。我們把「第幾筆」和訊息塞進同一格，才答得出「還有沒有沒收的」。</p>
 <table>
 <thead><tr><th></th><th>queue</th><th>task notification</th></tr></thead>
 <tbody>
@@ -97,7 +98,7 @@
 <tr><td>放不下的時候</td><td>回報失敗，或等待</td><td>看你選哪一種寫法，見下表</td></tr>
 <tr><td>誰可以收</td><td>任何 task</td><td>只有被指名的那個</td></tr>
 <tr><td>一筆多大</td><td>自己決定</td><td>32 位元</td></tr>
-<tr><td>記憶體</td><td>這裡 96 bytes 的 heap</td><td>不必另外要，格子本來就在 task 裡</td></tr>
+<tr><td>記憶體</td><td>這裡 96 bytes 的 heap</td><td>格子本來就在 task 裡。我們另外花 8 bytes 記「第幾筆」</td></tr>
 </tbody>
 </table>
 <p>notification 有好幾種寫法，差在「上一筆還沒收走」時怎麼辦：</p>
@@ -129,7 +130,7 @@
 <tr><td>好幾個 task 都可能來收</td><td>queue</td><td>—</td></tr>
 </tbody>
 </table>
-<p>按鍵<strong>暫時維持用 queue</strong>。省 96 bytes，換來「偶爾少一筆而且沒人知道」，不划算。flash 還多了 576 bytes，因為 timer 和 log task 仍然要用 queue 的程式碼，拿不掉。等第 9 步在板子上量過反應時間，再決定要不要改。</p>
+<p>按鍵<strong>暫時維持用 queue</strong>。省 88 bytes，換來「偶爾少一筆而且沒人知道」，不划算。flash 還多了 664 bytes：要加進 notification 的函式，而 queue 的函式大多拿不掉，因為 timer 和 log task 還在用。等第 9 步在板子上量過反應時間，再決定要不要改。</p>
 
 <h2 id="s6">8.6　怎麼重現這一章</h2>
 <p>這一章停在第 8 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
@@ -152,6 +153,7 @@ scripts/test_all.sh</pre></div>
 <div><h4>以為回傳成功就是有送到</h4><p><strong>原因</strong>：<code>eSetValueWithOverwrite</code> 永遠回傳成功，它說的是「寫進去了」，不是「上一筆有人看過」。</p><p><strong>做法</strong>：兩邊各自計數，再相減。</p></div>
 <div><h4>在中斷裡用 xTaskNotify()</h4><p><strong>做法</strong>：和 queue 一樣，中斷裡要用 <code>xTaskNotifyFromISR()</code>，結束前呼叫 <code>portYIELD_FROM_ISR()</code>。</p></div>
 <div><h4>同一個格子拿來做兩件事</h4><p><strong>後果</strong>：兩種通知互相蓋掉，或把對方的通知收走。</p><p><strong>做法</strong>：一個 task 只用它等一種東西。真的需要兩種，核心可以設定成每個 task 有好幾格。</p></div>
+<div><h4>以為 portMAX_DELAY 就是永遠等</h4><p><strong>原因</strong>：沒有打開 <code>INCLUDE_vTaskSuspend</code> 時，它只是「等 49.7 天」，時間到了會拿到沒有人送的東西。我們到這一步自審時才發現。</p><p><strong>做法</strong>：打開它，並在編譯時檢查。</p></div>
 <div><h4>task 的函式直接 return</h4><p><strong>原因</strong>：task 的函式不能結束。<code>burst.c</code> 送完之後，用一個永遠睡覺的迴圈收尾。</p></div>
 </div>
 

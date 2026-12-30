@@ -13,6 +13,6 @@ EXTI：收下 317 個邊緣，略過 317 個，queue 滿丟掉 0 個，處理 31
 EXTI：收下 317 個邊緣，略過 317 個，queue 滿丟掉 0 個，處理 290 個
 韌體認定按下 86 次、放開 87 次
 == 記憶體（bytes）
-queue：       flash 14772，靜態 SRAM 20460，heap 用掉 10224
-notification：flash 15348，靜態 SRAM 20460，heap 用掉 10128
-notification 省下 heap 96、靜態 SRAM 0、flash -576
+queue：       flash 15020，靜態 SRAM 20476，heap 用掉 10216
+notification：flash 15684，靜態 SRAM 20484，heap 用掉 10120
+notification 的 SRAM 少 88，flash 多 664

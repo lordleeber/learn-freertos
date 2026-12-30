@@ -540,7 +540,7 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 - **D14 事件先放進緩衝區，由低優先權的 log task 送出；滿了就丟，不等。** 等的話，急的 task 又會被 UART 拖住。丟掉會跳號，PC 端一定看得到，不會默默少一筆。緩衝區 1 KB，一次狀態回報約 300 bytes。log task 和阻塞工作同優先權，低於所有要準時的 task。上鎖仍用暫停排程器，但只剩組一行字與複製的時間。目前是輪詢送出，忙著等 UART 的時間會算在 log task 的 CPU 使用率上；改用 DMA 的話，留到 Step 10 之後再評估。
 
-- **D15 按鍵的訊息暫時維持用 queue，不換成 task notification。** 按鍵在乎內容與順序：邊緣、按下、放開都不能少。notification 只有一格，上一筆還沒收走就被蓋掉，而且沒有人會知道（連續送 95 筆只收到 57 筆）。它省下的是 96 bytes 的 heap，flash 反而多 576 bytes，因為別的地方仍然要用 queue。只想「叫醒某個 task」時才適合 notification，例如 log task 的 `s_wake`，目前沒有換。Step 9 在板子上量完兩個版本的反應時間後再定案。
+- **D15 按鍵的訊息暫時維持用 queue，不換成 task notification。** 按鍵在乎內容與順序：邊緣、按下、放開都不能少。notification 只有一格，上一筆還沒收走就被蓋掉，而且沒有人會知道（連續送 95 筆只收到 57 筆）。它省下的 SRAM 只有 88 bytes，flash 反而多 664 bytes，因為要多加 notification 的函式，而 queue 的函式大多仍有別人在用。只想「叫醒某個 task」時才適合 notification，例如 log task 的 `s_wake`，目前沒有換。Step 9 在板子上量完兩個版本的反應時間後再定案。
 
 ### 後備方案
 

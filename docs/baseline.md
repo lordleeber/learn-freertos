@@ -321,7 +321,7 @@ SRAM 多了 1,032 bytes，幾乎都是緩衝區。heap 最少剩過 6,160 bytes�
 ## Step 8：queue 與 task notification（QEMU）
 
 - 日期：2026-12-30
-- 韌體：commit `21c79ffa`，`qemu` 版，GCC 15.2.1、`-O2`，核心 V11.3.4
+- 韌體：commit `c0adaf27`，`qemu` 版，GCC 15.2.1、`-O2`，核心 V11.3.4
 - 環境：和 Step 1 相同
 - 重跑方法：`tests/sh/test_button_notify.sh`；採用的版本 `scripts/button_test.sh`
 
@@ -343,12 +343,12 @@ SRAM 多了 1,032 bytes，幾乎都是緩衝區。heap 最少剩過 6,160 bytes�
 
 | 用量（bytes） | flash | 靜態 SRAM | heap 用掉 |
 |---|---|---|---|
-| queue | 14,772 | 20,460 | 10,224 |
-| notification | 15,348 | 20,460 | 10,128 |
+| queue | 15,020 | 20,476 | 10,216 |
+| notification | 15,684 | 20,484 | 10,120 |
 
-notification 省 96 bytes 的 heap：queue 的物件、8 個格子和 heap 的管理欄位。flash 反而多 576 bytes，因為 timer 和 log task 仍然要用 queue 的程式碼，拿不掉。
+notification 的 SRAM 合計少 88 bytes：heap 少 96（queue 的物件、8 個格子和 heap 的管理欄位），靜態多 8（我們自己記「第幾筆」）。flash 反而多 664 bytes：核心的三個 notification 函式加進來約 890 bytes，而 queue 只有「從中斷送」等幾個函式拿得掉（約 260 bytes），其餘的 timer 和 log task 還在用。兩個版本的函式大小用 `nm` 逐一比過。
 
-採用的 queue 版，按 100 次收到 100 次，事件（不含狀態回報）和 Step 7 相同。`blackpill` 的 `rtos` 是 14,708／20,460 bytes，只編譯，沒有執行。
+採用的 queue 版，按 100 次收到 100 次，事件（不含狀態回報）和 Step 7 相同。`blackpill` 的 `rtos` 是 14,956／20,476 bytes，只編譯，沒有執行。
 
 **對照方法與容差**
 
@@ -358,4 +358,6 @@ notification 省 96 bytes 的 heap：queue 的物件、8 個格子和 heap 的�
 **踩坑**
 
 - 原本以為把 button task 擋住，就能直接用「收到幾次按下」比較兩種做法。結果 queue 版也只認得 87 次：queue 沒有丟東西，但要等 button task 拿到 EDGE 才開始取樣，那時按鍵已經放開了。**queue 留得住訊息，留不住時間。** 所以內容有沒有遺失，另外用固定編號的韌體量。
-- 想查 notification「還有沒有沒收的」，核心沒有不影響它的查法，它也不會說自己蓋掉了什麼。中斷那邊的「丟掉」永遠是 0，只有拿收下與處理的數字相減才看得出來。
+- notification 不會說自己蓋掉了什麼。中斷那邊的「丟掉」永遠是 0，只有拿收下與處理的數字相減才看得出來。
+- 想查 notification「還有沒有沒收的」，核心沒有不影響它的查法。原本一律回報 0，自審時指出：剛好有一筆在等的時候，會被誤判成弄丟。改成把「第幾筆」和訊息放在同一格，比對送出與收到的編號。
+- `portMAX_DELAY` 預設不是「永遠等」，而是等 49.7 天，時間到了會拿到沒有人送的東西。要打開 `INCLUDE_vTaskSuspend` 才是真的永遠。從 Step 5 起就有這個問題，現在打開了，並在編譯時檢查。
