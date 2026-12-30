@@ -17,7 +17,7 @@
 </head>
 <body>
 <div class="page">
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step06.html">← 第 6 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step06.html">← 第 6 步</a><a class="next" href="step08.html">第 8 步 →</a></nav>
 
 <span class="badge">Step 7</span>
 <h1>最急的 task，為什麼反而最晚</h1>
@@ -195,7 +195,7 @@ scripts/test_all.sh</pre></div>
 <details><summary>反轉的時候，核心有沒有違反「最急的先跑」？</summary><p>沒有。high 在等鎖，所以不是「可以跑」的 task。可以跑的只有 mid 和 low，選 mid 是對的。問題出在核心不知道 low 正在幫 high 的忙。</p></details>
 <details><summary>log task 的優先權這麼低，會不會永遠輪不到？</summary><p>如果 CPU 一直有更急的事要做，就會。那時緩衝區會滿，序號開始跳號。這也是狀態回報裡 IDLE 的使用率值得看的原因：還有空檔，它就輪得到。</p></details>
 
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step06.html">← 第 6 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step06.html">← 第 6 步</a><a class="next" href="step08.html">第 8 步 →</a></nav>
 </div>
 <script>
 /* 照 app/inversion.c 的時間重演一輪，每 1 ms 選一次最急、又可以跑的 task */

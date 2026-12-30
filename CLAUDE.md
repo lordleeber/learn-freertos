@@ -25,6 +25,7 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - `config/FreeRTOSConfig.h` 是唯一的核心設定。負向測試用 `RTOS_CONFIG_DIR` 換掉它，不在裡面加測試用的開關。
 - stack 大小一律寫 `STACK_BYTES(byte 數)`，`tests/py/test_stack_units.py` 會檢查。
 - `event_emit()` 可以從任何 task 呼叫，不能在中斷裡呼叫。它只把一行放進緩衝區，由 log task 送；緩衝區滿了就丟掉並跳號，不等待。
+- 按鍵的訊息經過 `app/link.c`，`BUTTON_NOTIFY` 切換 queue（預設）與 task notification。只有「叫醒」、不在乎內容與次數時才考慮 notification（D15）。
 - 保護共用的東西用 mutex，不用 binary semaphore；binary semaphore 只用來通知。
 - 韌體 `inversion`（`app/inversion.c`）是優先權反轉的實驗，和 `rtos` 分開，Step 9 要在板子上跑。
 - task 的優先權集中在 `app/app_tasks.h`；對照組的開關集中在 `app/experiment.h`，預設值就是主程式，測試用 `EXTRA_DEFINES` 一次改一個。

@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>第 8 步：什麼時候不需要 queue</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+TC:wght@400;500;700&amp;display=swap">
+<style>
+/* 全書共用的樣式。只做暗色：黑色電路板、鍍金焊盤、藍色 LED。
+   顏色＝誰在執行，每一章都一樣：
+     --app 我們寫的程式   --ker FreeRTOS 核心   --hw 硬體   --pc 電腦端（腳本、QEMU） */
+:root {
+  color-scheme: dark;
+  --bg: #0f1113; --panel: #171a1d; --panel-2: #1e2226; --line: #2f353b;
+  --fg: #dfe4e8; --muted: #9aa4ad; --strong: #f5f7f8;
+  --app: #7fd1a0; --ker: #6cb6ff; --hw: #dfb765; --pc: #c9a7ff;
+  --ok: #7fd1a0; --bad: #ff8a80; --term: #f0d58c;
+  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "WenQuanYi Zen Hei", sans-serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16.5px/1.8 var(--sans); }
+.page { max-width: 67.5rem; margin: 0 auto; padding: 1.25rem; }
+a { color: var(--ker); }
+h1 { margin: .3rem 0 .8rem; font-size: 2.4rem; line-height: 1.25; color: var(--strong); }
+h2 { margin: 4rem 0 1rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: 1.65rem; line-height: 1.4; color: var(--strong); }
+h3 { margin: 2.2rem 0 .7rem; font-size: 1.18rem; line-height: 1.5; color: var(--strong); }
+p, ul, ol { margin: 0 0 1rem; }
+li { margin-bottom: .35rem; }
+strong { color: var(--strong); }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .term { color: var(--term); }
+code, pre { font-family: var(--mono); font-variant-ligatures: none; }
+code { font-size: .87em; background: var(--panel-2); padding: .1em .35em; border-radius: 4px; }
+pre { margin: 0; overflow-x: auto; font-size: .84rem; line-height: 1.65; }
+
+/* 導覽列與章首 */
+nav.chap { display: flex; gap: 1.5rem; padding: .6rem 0; font-size: .92rem; }
+nav.chap .next { margin-left: auto; }
+nav.chap .off { color: var(--muted); }
+.badge { display: inline-block; padding: .1rem .7rem; border-radius: 4px; background: var(--hw); color: #17120a; font-weight: 700; }
+.lead { font-size: 1.12rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.legend li { margin: 0; }
+.legend li::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; border-radius: 2px; background: var(--c); }
+
+/* 表格、卡片、說明框 */
+table { width: 100%; margin: 0 0 1.4rem; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: .55rem .8rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; background: var(--panel); }
+td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.new { color: var(--app); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin: 0 0 1.4rem; }
+.cards > div, .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.cards h4, .box h4 { margin: 0 0 .5rem; font-size: 1.03rem; color: var(--strong); }
+.cards > div > :last-child, .box > :last-child { margin-bottom: 0; }
+.box { margin: 0 0 1.4rem; }
+.box table { margin-top: .6rem; }
+
+/* 指令、輸出、節錄：三種要一眼分得出來 */
+.cmd, .out, figure { margin: 0 0 1.4rem; }
+.cmd > p, .out > p, .code > .cap { margin: 0; padding: .35rem .9rem; font-size: .84rem; color: var(--muted); }
+.cmd { background: #14211a; border-left: 4px solid var(--app); border-radius: 0 8px 8px 0; }
+.cmd > p { color: var(--app); }
+.cmd pre { padding: 0 .9rem .8rem; }
+.out { background: #0a0b0c; border: 1px solid var(--line); border-radius: 8px; }
+.out pre { padding: 0 .9rem .8rem; color: #c4ccd3; }
+.mk { color: var(--term); font-weight: 400; }
+ol.notes { list-style: none; padding: 0; }
+.code { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.code > .cap { background: var(--panel-2); }
+.code > .cap b { color: var(--fg); font-family: var(--mono); font-weight: 500; margin-right: .6em; }
+.code pre { padding: .6rem 0; }
+.ln { display: block; padding: 0 .9rem 0 4.2rem; min-height: 1.65em; min-width: max-content; }
+.ln::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-left: -3.7rem; margin-right: 1.1rem; text-align: right; color: #66707a; user-select: none; }
+.ln.hl { background: #29303a; box-shadow: inset 4px 0 0 var(--ker); }
+.code i { font-style: normal; }
+.cmt { color: #93a18f; } .str { color: #e6b98a; } .pre, .kw { color: #8fc1ff; } .num { color: #d9c08a; } .type { color: #86d3cd; }
+
+/* 手繪圖。class 名稱是 check_book.py 認得的那一組 */
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1rem .8rem; }
+.fig svg { display: block; width: 100%; height: auto; }
+.fig figcaption { margin-top: .6rem; font-size: .93rem; color: var(--muted); }
+.fig svg text { font-family: var(--sans); font-variant-ligatures: none; }
+.s-lbl { fill: var(--fg); font-size: 13px; }
+.s-sm { fill: var(--muted); font-size: 11.5px; }
+.fig svg .s-mono { fill: var(--muted); font-size: 11.5px; font-family: var(--mono); }
+.fig svg .s-key { fill: var(--fg); font-size: 12.5px; font-family: var(--mono); }
+.s-box { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
+.s-app { stroke: var(--app); } .s-ker { stroke: var(--ker); } .s-hw { stroke: var(--hw); } .s-pc { stroke: var(--pc); }
+.f-app { fill: var(--app); } .f-ker { fill: var(--ker); } .f-hw { fill: var(--hw); } .f-pc { fill: var(--pc); } .f-bad { fill: var(--bad); }
+.arr { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+.fig svg a:hover rect { fill: #2a3038; }
+
+/* 常見錯誤與自我測驗 */
+.errs { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+.errs > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.errs h4 { margin: 0 0 .5rem; color: var(--bad); font-size: 1rem; }
+.errs p { margin: 0 0 .5rem; font-size: .95rem; }
+details { margin: 0 0 .7rem; padding: .7rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+summary { cursor: pointer; color: var(--strong); }
+details p { margin: .6rem 0 0; }
+.lost { text-decoration: line-through; opacity: .45; }
+.msgs { display: flex; gap: .4rem; flex-wrap: wrap; }
+.msgs span { min-width: 2rem; padding: .1rem .5rem; text-align: center; border-radius: 4px; background: var(--panel-2); font-family: "JetBrains Mono", monospace; }
+</style>
+</head>
+<body>
+<div class="page">
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step07.html">← 第 7 步</a><span class="off next">下一章還沒寫 →</span></nav>
+
+<span class="badge">Step 8</span>
+<h1>什麼時候不需要 queue</h1>
+<p class="lead">每個 task 身上本來就有一個格子，可以直接收訊息，不必另外建立 queue。這叫做 <strong>task notification</strong>。這一步把按鍵改用它試試看：平常一次都不漏，處理一慢，內容就默默不見了。</p>
+
+<table>
+<thead><tr><th>小節</th><th>檔案</th><th>做什麼</th></tr></thead>
+<tbody>
+<tr><td><a href="#s3">8.3</a></td><td class="new"><code>app/link.c</code>（新）</td><td>同一件事的兩種做法，編譯時選一種</td></tr>
+<tr><td>—</td><td><code>app/button.c</code></td><td>原本直接用 queue 的地方，改成呼叫 <code>link</code>，其他不變</td></tr>
+<tr><td><a href="#s2">8.2</a></td><td class="new"><code>tests/fw/burst.c</code>（新）</td><td>連續送出有編號的訊息，看哪幾筆不見</td></tr>
+</tbody>
+</table>
+
+<div class="cards">
+<div><h4>一句話總結</h4><p>只想叫醒對方，用 notification。在乎內容、順序、次數，用 queue。</p></div>
+<div><h4>這章的主角</h4><p><strong>task notification</strong>：每個 task 自帶的一個 32 位元格子，加上「有沒有新的」的記號。只有一格。</p></div>
+<div><h4>這一步不做什麼</h4><p>不比速度。QEMU 的時間不能代表板子，兩種做法的反應時間要等第 9 步量。所以這裡的選擇是暫時的。</p></div>
+</div>
+
+<p>圖上的顏色代表「誰在執行」：</p>
+<ul class="legend">
+<li style="--c:var(--app)">我們寫的程式</li>
+<li style="--c:var(--ker)">FreeRTOS 核心</li>
+<li style="--c:var(--hw)">硬體</li>
+<li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
+</ul>
+
+<h2 id="s1">8.1　兩種做法比一比</h2>
+<h3>先跑一次</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu &gt;/dev/null &amp;&amp; cmake --build --preset qemu &gt;/dev/null
+tests/sh/test_button_notify.sh</pre></div>
+<div class="out"><p>實際輸出</p><pre>== burst_queue
+連續送出 95 筆，收到 95 筆，遺失 0 筆 <b class="mk">①</b>
+== burst_notify
+連續送出 95 筆，收到 57 筆，遺失 38 筆 <b class="mk">②</b>
+== notify_idle
+按鍵 100 次，收到 100 次，漏接 0 次 <b class="mk">③</b>
+EXTI：收下 317 個邊緣，略過 317 個，queue 滿丟掉 0 個，處理 317 個
+韌體認定按下 100 次、放開 100 次
+== queue_slow
+EXTI：收下 317 個邊緣，略過 317 個，queue 滿丟掉 0 個，處理 317 個 <b class="mk">④</b>
+韌體認定按下 87 次、放開 87 次 <b class="mk">⑤</b>
+== notify_slow
+EXTI：收下 317 個邊緣，略過 317 個，queue 滿丟掉 0 個，處理 290 個 <b class="mk">⑥</b>
+韌體認定按下 86 次、放開 87 次 <b class="mk">⑦</b>
+== 記憶體（bytes）
+queue：       flash 15020，靜態 SRAM 20476，heap 用掉 10216
+notification：flash 15684，靜態 SRAM 20484，heap 用掉 10120
+notification 的 SRAM 少 88，flash 多 664 <b class="mk">⑧</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 連續送 95 筆，queue 一筆不少。</li>
+<li><b class="mk">②</b> 換成 notification，<strong class="bad">不見了 38 筆</strong>。</li>
+<li><b class="mk">③</b> 但是平常按按鍵，notification 也是 100 次全收到。只測這一項，會以為它沒問題。</li>
+<li><b class="mk">④</b> 讓一個比較急的工作常常擋住 button task。queue 版：中斷收下 317 個邊緣，處理了 317 個。</li>
+<li><b class="mk">⑤</b> 不過按下只認得 87 次。queue 沒有丟東西，問題在別的地方，見 <a href="#s4">8.4 節</a>。</li>
+<li><b class="mk">⑥</b> notification 版：收下 317 個，只處理 290 個。注意「丟掉」仍然寫 0，因為<strong>它根本不知道自己蓋掉了東西</strong>。</li>
+<li><b class="mk">⑦</b> 放開比按下多一次：有一筆「按下」被後面的訊息蓋掉了。</li>
+<li><b class="mk">⑧</b> 省下的 SRAM 只有 88 bytes，flash 還變多了。</li>
+</ol>
+
+<h2 id="s2">8.2　不見的是哪幾筆</h2>
+<p>測試韌體每一批送 5 筆，每 1 ms 一筆。收的人處理一筆要 3 ms，所以一定來不及：</p>
+<h3>先跑一次</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>SIM_FIRMWARE=build/qemu/burst_notify.bin SIM_UNTIL_MS=400 \
+    scripts/sim_test.sh build/lab/notify --burst newest | tail -2
+sed -n 2,5p build/lab/notify/uart.log
+SIM_FIRMWARE=build/qemu/burst_queue.bin SIM_UNTIL_MS=400 \
+    scripts/sim_test.sh build/lab/queue --burst all | tail -2
+sed -n 2,7p build/lab/queue/uart.log</pre></div>
+<div class="out"><p>實際輸出</p><pre>連續送出 10 筆，收到 6 筆，遺失 4 筆
+結果：通過
+$1,100,ITEM,0*09 <b class="mk">①</b>
+$2,103,ITEM,3*0A <b class="mk">②</b>
+$3,105,BURST,0,4*41
+$4,106,ITEM,4*0E <b class="mk">③</b>
+連續送出 10 筆，收到 10 筆，遺失 0 筆 <b class="mk">④</b>
+結果：通過
+$1,100,ITEM,0*09
+$2,103,ITEM,1*08
+$3,105,BURST,0,4*41
+$4,106,ITEM,2*08
+$5,109,ITEM,3*07
+$6,112,ITEM,4*09 <b class="mk">⑤</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> notification 版：第 0 筆馬上收到，開始處理。</li>
+<li><b class="mk">②</b> 3 ms 後回來看，格子裡是第 3 筆。第 1、2 筆已經被蓋掉。</li>
+<li><b class="mk">③</b> 最後一筆 4 還在。<strong>最新的永遠在，舊的不保證</strong>。</li>
+<li><b class="mk">④</b> queue 版：10 筆都收到。</li>
+<li><b class="mk">⑤</b> 晚一點，但第 1、2、3、4 筆照順序一筆一筆處理完。</li>
+</ol>
+<figure class="fig">
+<svg viewBox="0 0 900 300" role="img" aria-label="每毫秒送一筆，處理一筆要三毫秒。notification 只收到 0、3、4，queue 五筆都收到"><defs><marker id="b1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs><line x1="150" y1="24" x2="150" y2="272" stroke="#2f353b"/><text class="s-sm" x="150" y="290" text-anchor="middle">0 ms</text><line x1="220" y1="24" x2="220" y2="272" stroke="#2f353b"/><text class="s-sm" x="220" y="290" text-anchor="middle">1</text><line x1="290" y1="24" x2="290" y2="272" stroke="#2f353b"/><text class="s-sm" x="290" y="290" text-anchor="middle">2</text><line x1="360" y1="24" x2="360" y2="272" stroke="#2f353b"/><text class="s-sm" x="360" y="290" text-anchor="middle">3</text><line x1="430" y1="24" x2="430" y2="272" stroke="#2f353b"/><text class="s-sm" x="430" y="290" text-anchor="middle">4</text><line x1="500" y1="24" x2="500" y2="272" stroke="#2f353b"/><text class="s-sm" x="500" y="290" text-anchor="middle">5</text><line x1="570" y1="24" x2="570" y2="272" stroke="#2f353b"/><text class="s-sm" x="570" y="290" text-anchor="middle">6</text><line x1="640" y1="24" x2="640" y2="272" stroke="#2f353b"/><text class="s-sm" x="640" y="290" text-anchor="middle">7</text><line x1="710" y1="24" x2="710" y2="272" stroke="#2f353b"/><text class="s-sm" x="710" y="290" text-anchor="middle">8</text><line x1="780" y1="24" x2="780" y2="272" stroke="#2f353b"/><text class="s-sm" x="780" y="290" text-anchor="middle">9</text><line x1="850" y1="24" x2="850" y2="272" stroke="#2f353b"/><text class="s-sm" x="850" y="290" text-anchor="middle">10</text><text class="s-lbl" x="20" y="48">送出</text><rect x="135" y="30" width="30" height="26" rx="4" class="s-box s-hw"/><text class="s-key" x="150" y="48" text-anchor="middle">0</text><rect x="205" y="30" width="30" height="26" rx="4" class="s-box s-hw"/><text class="s-key" x="220" y="48" text-anchor="middle">1</text><rect x="275" y="30" width="30" height="26" rx="4" class="s-box s-hw"/><text class="s-key" x="290" y="48" text-anchor="middle">2</text><rect x="345" y="30" width="30" height="26" rx="4" class="s-box s-hw"/><text class="s-key" x="360" y="48" text-anchor="middle">3</text><rect x="415" y="30" width="30" height="26" rx="4" class="s-box s-hw"/><text class="s-key" x="430" y="48" text-anchor="middle">4</text><text class="s-lbl" x="20" y="120">notification</text><rect x="150" y="100" width="206" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="253.0" y="120" text-anchor="middle">處理 0</text><rect x="360" y="100" width="206" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="463.0" y="120" text-anchor="middle">處理 3</text><rect x="570" y="100" width="206" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="673.0" y="120" text-anchor="middle">處理 4</text><text class="s-sm" x="255.0" y="152" text-anchor="middle" style="fill:var(--bad)">1、2 被 3 蓋掉</text><text class="s-lbl" x="20" y="212">queue</text><rect x="150" y="192" width="206" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="253.0" y="212" text-anchor="middle">處理 0</text><rect x="360" y="192" width="206" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="463.0" y="212" text-anchor="middle">處理 1</text><rect x="570" y="192" width="206" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="673.0" y="212" text-anchor="middle">處理 2</text><rect x="780" y="192" width="104.5" height="30" rx="4" class="s-box s-app"/><text class="s-key" x="832.25" y="212" text-anchor="middle">處理 3</text><text class="s-sm" x="465.0" y="244" text-anchor="middle">3、4 在 queue 裡排隊，之後一定輪得到</text></svg>
+<figcaption>圖 8.1　照上面的紀錄畫的，第 0 ms 是這一批的開頭。</figcaption>
+</figure>
+<h3>自己調調看</h3>
+<div class="box" id="bst">
+<div class="sim-ctl"><label>處理一筆要幾 ms：<input type="range" min="1" max="8" value="3" id="bst-h"> <b id="bst-hv">3</b></label>
+<label>queue 有幾格：<input type="range" min="1" max="8" value="8" id="bst-q"> <b id="bst-qv">8</b></label></div>
+<p>每 1 ms 送一筆，共 12 筆。劃掉的是收不到的：</p>
+<h4>notification</h4><div class="msgs" id="bst-n"></div>
+<h4>queue</h4><div class="msgs" id="bst-k"></div>
+<p id="bst-msg" aria-live="polite">要開啟 JavaScript 才能操作。</p>
+</div>
+<p>queue 也只有這麼多格，滿了一樣會丟。但丟的方式不同：queue 是<strong>新的放不進去</strong>，而且當場告訴你；notification 是<strong>舊的被蓋掉</strong>，誰都不知道。</p>
+
+<h2 id="s3">8.3　程式差在哪裡</h2>
+<p>用的人只看到「送」和「收」。底下換一種做法，<code>app/button.c</code> 完全不必改：</p>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/link.c:12–22</b> queue 版：先建立一個物件</p><pre><span class="ln" data-n="12"><i class="cmt">/* queue：另外建立一個物件，裡面有 BUTTON_QUEUE_LEN 個格子。每一筆都留著，照順序收 */</i></span><span class="ln" data-n="13"><i class="kw">static</i> <i class="type">QueueHandle_t</i> s_queue;</span><span class="ln" data-n="14"></span><span class="ln" data-n="15"><i class="kw">void</i> link_init(<i class="type">TaskHandle_t</i> receiver)</span><span class="ln" data-n="16">{</span><span class="ln" data-n="17">    (<i class="kw">void</i>)receiver; <i class="cmt">/* 誰都可以來收 */</i></span><span class="ln hl" data-n="18">    s_queue = xQueueCreate(BUTTON_QUEUE_LEN, <i class="kw">sizeof</i>(<i class="type">uint8_t</i>));</span><span class="ln" data-n="19">    configASSERT(s_queue != NULL);</span><span class="ln" data-n="20">}</span><span class="ln" data-n="21"></span><span class="ln" data-n="22"><i class="kw">bool</i> link_send(<i class="type">uint8_t</i> msg)</span></pre></figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/link.c:47–77</b> notification 版：指名給某個 task</p><pre><span class="ln" data-n="47"><i class="cmt">/* notification：每個 task 自己身上就有一個 32 位元的格子，不必另外建立東西。</i></span><span class="ln" data-n="48"><i class="cmt"> * 只有一格，所以上一筆還沒收走時，新的會直接蓋掉它，而且兩邊都不會知道 */</i></span><span class="ln" data-n="49"><i class="kw">static</i> <i class="type">TaskHandle_t</i> s_receiver;</span><span class="ln" data-n="50"></span><span class="ln" data-n="51"><i class="cmt">/* 核心沒有辦法只看不收，所以自己記：訊息只有 8 個位元，把「第幾筆」一起放進同一格，</i></span><span class="ln" data-n="52"><i class="cmt"> * 收到的編號和送出的不同，就是還有一筆在等 */</i></span><span class="ln" data-n="53"><i class="kw">static</i> <i class="kw">volatile</i> <i class="type">uint32_t</i> s_sent;</span><span class="ln" data-n="54"><i class="kw">static</i> <i class="kw">volatile</i> <i class="type">uint32_t</i> s_received;</span><span class="ln" data-n="55"></span><span class="ln" data-n="56"><i class="kw">static</i> <i class="type">uint32_t</i> pack(<i class="type">uint8_t</i> msg)</span><span class="ln" data-n="57">{</span><span class="ln" data-n="58">    s_sent = (s_sent + <i class="num">1u</i>) &amp; <i class="num">0xFFFFFFu</i>;</span><span class="ln" data-n="59">    <i class="kw">return</i> s_sent &lt;&lt; <i class="num">8</i> | msg;</span><span class="ln" data-n="60">}</span><span class="ln" data-n="61"></span><span class="ln" data-n="62"><i class="kw">void</i> link_init(<i class="type">TaskHandle_t</i> receiver)</span><span class="ln" data-n="63">{</span><span class="ln hl" data-n="64">    s_receiver = receiver; <i class="cmt">/* 要指名給誰，也只有它能收 */</i></span><span class="ln" data-n="65">}</span><span class="ln" data-n="66"></span><span class="ln" data-n="67"><i class="kw">bool</i> link_send(<i class="type">uint8_t</i> msg)</span><span class="ln" data-n="68">{</span><span class="ln" data-n="69">    <i class="type">BaseType_t</i> ok;</span><span class="ln" data-n="70"></span><span class="ln" data-n="71">    taskENTER_CRITICAL(); <i class="cmt">/* 編號和送出之間不能被按鍵中斷插進來 */</i></span><span class="ln hl" data-n="72">    ok = xTaskNotify(s_receiver, pack(msg), eSetValueWithOverwrite); <i class="cmt">/* 一定成功 */</i></span><span class="ln" data-n="73">    taskEXIT_CRITICAL();</span><span class="ln" data-n="74">    <i class="kw">return</i> ok == pdPASS;</span><span class="ln" data-n="75">}</span><span class="ln" data-n="76"></span><span class="ln" data-n="77"><i class="kw">bool</i> link_send_from_isr(<i class="type">uint8_t</i> msg, <i class="type">BaseType_t</i> *woken)</span></pre></figure>
+<p><code>pack()</code> 不是 notification 規定要有的。我們把「第幾筆」和訊息塞進同一格，才答得出「還有沒有沒收的」。</p>
+<table>
+<thead><tr><th></th><th>queue</th><th>task notification</th></tr></thead>
+<tbody>
+<tr><td>可以放幾筆</td><td>建立時決定，這裡 8 筆</td><td class="bad">1 筆</td></tr>
+<tr><td>放不下的時候</td><td>回報失敗，或等待</td><td>看你選哪一種寫法，見下表</td></tr>
+<tr><td>誰可以收</td><td>任何 task</td><td>只有被指名的那個</td></tr>
+<tr><td>一筆多大</td><td>自己決定</td><td>32 位元</td></tr>
+<tr><td>記憶體</td><td>這裡 96 bytes 的 heap</td><td>格子本來就在 task 裡。我們另外花 8 bytes 記「第幾筆」</td></tr>
+</tbody>
+</table>
+<p>notification 有好幾種寫法，差在「上一筆還沒收走」時怎麼辦：</p>
+<table>
+<thead><tr><th>寫法</th><th>上一筆還沒收走時</th><th>適合</th></tr></thead>
+<tbody>
+<tr><td><code>eSetValueWithOverwrite</code>（這裡用的）</td><td>直接蓋掉</td><td>只在乎最新值，例如目前溫度</td></tr>
+<tr><td><code>eSetValueWithoutOverwrite</code></td><td>不寫，回傳失敗</td><td>像只有一格的 queue</td></tr>
+<tr><td><code>eIncrement</code></td><td>數字加 1</td><td>只在乎發生過幾次</td></tr>
+<tr><td><code>eSetBits</code></td><td>把某個位元設成 1</td><td>只在乎哪幾種事發生過，不在乎次數和順序</td></tr>
+</tbody>
+</table>
+
+<h2 id="s4">8.4　queue 留得住訊息，留不住時間</h2>
+<p>回到 8.1 節的 ⑤：queue 一筆都沒丟，為什麼只認得 87 次按下？</p>
+<ol>
+<li>按下的那一刻，中斷把 <code>EDGE</code> 放進 queue。這一步很快，沒有漏。</li>
+<li>button task 要收到 <code>EDGE</code>，才會叫 timer 開始每 1 ms 看一次按鍵。</li>
+<li>但它被擋住了，最多 50 ms。等它開始看，按鍵已經放開，看到的是「沒有按」。</li>
+</ol>
+<p>所以 queue 只保證<strong>訊息</strong>會送到，不保證<strong>及時</strong>。需要及時的事，靠的是優先權。主程式裡 button task 比阻塞工作急，不會發生這種事；這一組是故意把優先權設錯的對照組。</p>
+
+<h2 id="s5">8.5　那要用哪一種</h2>
+<table>
+<thead><tr><th>情況</th><th>選擇</th><th>這個 repo 的例子</th></tr></thead>
+<tbody>
+<tr><td>內容、順序、次數都重要</td><td>queue</td><td>按鍵的 EDGE、PRESS、RELEASE</td></tr>
+<tr><td>只要叫醒某一個 task，它醒來會自己去看</td><td>notification</td><td>log task 的 <code>s_wake</code> 就是這種，目前還是用 semaphore</td></tr>
+<tr><td>好幾個 task 都可能來收</td><td>queue</td><td>—</td></tr>
+</tbody>
+</table>
+<p>按鍵<strong>暫時維持用 queue</strong>。省 88 bytes，換來「偶爾少一筆而且沒人知道」，不划算。flash 還多了 664 bytes：要加進 notification 的函式，而 queue 的函式大多拿不掉，因為 timer 和 log task 還在用。等第 9 步在板子上量過反應時間，再決定要不要改。</p>
+
+<h2 id="s6">8.6　怎麼重現這一章</h2>
+<p>這一章停在第 8 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout step-8
+scripts/setup.sh
+scripts/test_all.sh</pre></div>
+<p>最後一行是 <code>test_all: 全部通過（只在電腦上，沒有碰到板子）</code> 就對了。看完用 <code>git checkout main</code> 切回來。</p>
+<table>
+<thead><tr><th>你看到的不一樣</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>8.2 節說找不到 <code>burst_notify.bin</code></td><td>要先跑 8.1 節的指令，它會編好所有韌體</td></tr>
+<tr><td>記憶體的數字差幾十 bytes</td><td>編譯器版本不同。用 <code>scripts/setup.sh</code> 裝的那一份才會一樣</td></tr>
+</tbody>
+</table>
+
+<h2 id="s7">8.7　常見錯誤</h2>
+<div class="errs">
+<div><h4>聽說 notification 比較快，就全部換掉</h4><p><strong>後果</strong>：平常測不出問題，忙的時候偶爾少一筆，非常難查。</p><p><strong>做法</strong>：先問「上一筆還沒處理，新的又來了，會怎樣？」</p></div>
+<div><h4>只在很閒的情況下測試</h4><p><strong>原因</strong>：notification 版在平常的按鍵測試裡是滿分。</p><p><strong>做法</strong>：故意讓處理的人變慢，再測一次。</p></div>
+<div><h4>以為回傳成功就是有送到</h4><p><strong>原因</strong>：<code>eSetValueWithOverwrite</code> 永遠回傳成功，它說的是「寫進去了」，不是「上一筆有人看過」。</p><p><strong>做法</strong>：兩邊各自計數，再相減。</p></div>
+<div><h4>在中斷裡用 xTaskNotify()</h4><p><strong>做法</strong>：和 queue 一樣，中斷裡要用 <code>xTaskNotifyFromISR()</code>，結束前呼叫 <code>portYIELD_FROM_ISR()</code>。</p></div>
+<div><h4>同一個格子拿來做兩件事</h4><p><strong>後果</strong>：兩種通知互相蓋掉，或把對方的通知收走。</p><p><strong>做法</strong>：一個 task 只用它等一種東西。真的需要兩種，核心可以設定成每個 task 有好幾格。</p></div>
+<div><h4>以為 portMAX_DELAY 就是永遠等</h4><p><strong>原因</strong>：沒有打開 <code>INCLUDE_vTaskSuspend</code> 時，它只是「等 49.7 天」，時間到了會拿到沒有人送的東西。我們到這一步自審時才發現。</p><p><strong>做法</strong>：打開它，並在編譯時檢查。</p></div>
+<div><h4>task 的函式直接 return</h4><p><strong>原因</strong>：task 的函式不能結束。<code>burst.c</code> 送完之後，用一個永遠睡覺的迴圈收尾。</p></div>
+</div>
+
+<h2 id="s8">8.8　小結與自我測驗</h2>
+<p>到這裡，只靠模擬器能做的都做完了：task、中斷、queue、故障回報、mutex、notification。</p>
+<p>下一步（Step 9）把第 3～8 步搬到真的 Black Pill 上。模擬器不能回答的問題，像反應時間、真的按鍵會彈多久、UART 有多慢，都會在那裡得到答案。</p>
+<details><summary>queue 設成只有 1 格，和 notification 一樣嗎？</summary><p>不一樣。queue 滿了，<code>xQueueSend()</code> 會回報失敗，留下的是舊的。這裡的 notification 會成功，留下的是新的，而且舊的不見了沒人知道。</p></details>
+<details><summary>8.2 節如果處理一筆只要 1 ms，notification 會丟嗎？</summary><p>不會。每次新的來之前，舊的都已經收走。上面的互動圖可以試。問題是你要能保證永遠這麼快。</p></details>
+<details><summary>log task 的 s_wake 換成 notification，會不會丟事件？</summary><p>不會。事件本身在緩衝區裡，通知只是「醒來看看」。log task 醒來會一直送到緩衝區空了才睡，所以好幾次通知合併成一次也沒關係。</p></details>
+<details><summary>為什麼 EXTI 那一行的「丟掉」一直是 0，還是知道有東西不見？</summary><p>因為中斷收下 317 個，task 只處理了 290 個，也沒有還在排隊的。兩邊各自計數再相減，才看得出來。</p></details>
+
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step07.html">← 第 7 步</a><span class="off next">下一章還沒寫 →</span></nav>
+</div>
+<script>
+/* 規則和 tests/fw/burst.c 相同：每 1 ms 先送，再看收的人有沒有空 */
+(() => {
+  const $ = id => document.getElementById(id), COUNT = 12;
+  function run(handle, slots) { // slots 是 0 代表 notification
+    const got = [], waiting = [];
+    let busyUntil = 0;
+    for (let t = 0; t < COUNT || waiting.length > 0; t++) {
+      if (t < COUNT) {
+        if (slots === 0) waiting.length = 0; // 蓋掉還沒收走的
+        if (slots === 0 || waiting.length < slots) waiting.push(t);
+      }
+      if (t >= busyUntil && waiting.length > 0) { got.push(waiting.shift()); busyUntil = t + handle; }
+    }
+    return got;
+  }
+  function show(box, got) {
+    box.replaceChildren(...Array.from({ length: COUNT }, (_, n) => {
+      const el = document.createElement('span');
+      el.textContent = n;
+      el.className = got.includes(n) ? '' : 'lost';
+      return el;
+    }));
+  }
+  function draw() {
+    const h = Number($('bst-h').value), q = Number($('bst-q').value), a = run(h, 0), b = run(h, q);
+    $('bst-hv').textContent = h;
+    $('bst-qv').textContent = q;
+    show($('bst-n'), a);
+    show($('bst-k'), b);
+    $('bst-msg').textContent = `notification 收到 ${a.length} 筆，queue 收到 ${b.length} 筆。`;
+  }
+  $('bst-h').addEventListener('input', draw);
+  $('bst-q').addEventListener('input', draw);
+  draw();
+})();
+</script>
+</body>
+</html>
