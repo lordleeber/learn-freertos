@@ -16,6 +16,7 @@ endfunction()
 add_unit_test(proto app/proto.c)
 add_unit_test(debounce app/debounce.c)
 add_unit_test(event app/event.c app/proto.c)
+add_unit_test(ring app/ring.c)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME py_check_log
@@ -27,7 +28,7 @@ add_test(NAME book_structure
     COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/scripts/check_book.py" "${CMAKE_SOURCE_DIR}/docs")
 
 # 這幾項要先編好 qemu 韌體，heartbeat 還要 blackpill 的（列大小用），scripts/test_all.sh 會照順序做
-foreach(name link_limit lifecycle repeatable heartbeat rtos_asserts fpu_context tick_rate emit_race led_tasks button faults us_wrap)
+foreach(name link_limit lifecycle repeatable heartbeat inversion uart_blocking rtos_asserts fpu_context tick_rate emit_race led_tasks button faults us_wrap)
     add_test(NAME sh_${name} COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/sh/test_${name}.sh")
     set_tests_properties(sh_${name} PROPERTIES TIMEOUT 180)
 endforeach()

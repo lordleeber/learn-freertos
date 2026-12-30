@@ -16,6 +16,7 @@ int main(void)
     if (FAULT_TASK_FIRST) {
         fault_trigger_start(); /* 平常什麼都不做，見 experiment.h */
     }
+    log_start();
     heartbeat_start();
     blink_start();
     button_start();

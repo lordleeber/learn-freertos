@@ -1,6 +1,5 @@
 #include "event.h"
 
-#include <stdbool.h>
 #include <string.h>
 
 #include "board.h"
@@ -10,7 +9,6 @@
 #define ASSERT_FILE_MAX 24u
 
 static uint32_t s_seq;
-static volatile bool s_writing; /* 正在送一行，assert 用它判斷要不要先補換行 */
 
 static void send(proto_msg *m)
 {
@@ -18,12 +16,9 @@ static void send(proto_msg *m)
 
     /* 放不下時不送半行，但序號照樣用掉，PC 端會看到跳號 */
     s_seq++;
-    if (len == 0u) {
-        return;
+    if (len > 0u) {
+        event_write(m->buf, len);
     }
-    s_writing = true;
-    board_uart_write(m->buf, len);
-    s_writing = false;
 }
 
 void event_emit(const char *evt, const uint32_t *args, size_t n)
@@ -66,14 +61,26 @@ void event_task(const char *name, uint32_t stack_left, uint32_t cpu_us)
     event_unlock();
 }
 
+void event_step(const char *task, const char *stage, uint32_t priority)
+{
+    char buf[PROTO_LINE_MAX + 1u];
+    proto_msg m;
+
+    event_lock();
+    proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), "STEP");
+    proto_str(&m, task);
+    proto_str(&m, stage);
+    proto_u32(&m, priority);
+    send(&m);
+    event_unlock();
+}
+
 void event_fault(const char *kind, const char *task)
 {
     char buf[PROTO_LINE_MAX + 1u];
     proto_msg m;
 
-    if (s_writing) { /* 有人送到一半就出事了，先結束那一行 */
-        board_uart_write("\n", 1);
-    }
+    event_halt(); /* 排隊中的先送完，之後的直接送出 */
     proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), "FAULT");
     proto_str(&m, kind);
     proto_str(&m, task);

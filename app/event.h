@@ -1,6 +1,6 @@
-/* 把事件編號、組成一行、從 UART 送出。格式見 docs/protocol.md。
+/* 把事件編號、組成一行、交給 UART。格式見 docs/protocol.md。
  *
- * event_emit() 可以從任何 task 呼叫，中斷裡不行。它用 event_lock() 保證一次只有一個人在送。
+ * event_emit() 可以從任何 task 呼叫，中斷裡不行。它用 event_lock() 保證一次只有一個人在編號。
  * 停機用的那幾個不等鎖，可以打斷任何人。 */
 #ifndef EVENT_H
 #define EVENT_H
@@ -14,6 +14,8 @@ void event_boot(void);
 void event_emit(const char *evt, const uint32_t *args, size_t n);
 /* 一個 task 的 stack 餘裕（bytes）與這段時間用掉的 CPU（微秒）。 */
 void event_task(const char *name, uint32_t stack_left, uint32_t cpu_us);
+/* 優先權反轉的實驗：哪個 task 做到哪一步、當時的優先權。 */
+void event_step(const char *task, const char *stage, uint32_t priority);
 
 /* 以下給停機用，關掉中斷之後才能呼叫。先送 event_fault()，再送那一種的細節。
  * 前一行若送到一半，會先補一個換行。 */
@@ -22,11 +24,19 @@ void event_assert(const char *file, uint32_t line);
 void event_regs(uint32_t pc, uint32_t lr, uint32_t cfsr, uint32_t hfsr, uint32_t address);
 void event_heap(uint32_t free_now, uint32_t free_min);
 
-/* 編號、讀時間、送出這三件事要一口氣做完，中間不能換人。做法看韌體，各連結一份：
- *   event_lock_none.c  裸機
- *   event_lock_rtos.c  FreeRTOS
- * 可以巢狀呼叫。 */
+/* ---- 以下四個由輸出端實作，每個韌體連結一份 ----
+ *   event_out_direct.c  裸機：當場一個字一個字送完
+ *   event_out_task.c    FreeRTOS：放進緩衝區，由 log task 送 */
+
+/* 編號、讀時間、交出去這三件事要一口氣做完，中間不能換人。可以巢狀呼叫。 */
 void event_lock(void);
 void event_unlock(void);
+/* 交出完整的一行（含換行）。放不下就整行丟掉，PC 端會看到序號少一號。 */
+void event_write(const char *line, size_t len);
+/* 要停機了：把還在排隊的送完，之後 event_write() 改成直接送出。關掉中斷之後才能呼叫。 */
+void event_halt(void);
+
+/* 建立 log task。只有 event_out_task.c 有。 */
+void log_start(void);
 
 #endif

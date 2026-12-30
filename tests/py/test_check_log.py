@@ -513,6 +513,59 @@ class Status(unittest.TestCase):
         self.assertEqual(self.run_(a, [b[0], (2000, "BEAT", 0), *b[1:]]).errors, [])
 
 
+class Inversion(unittest.TestCase):
+    """三個 task 每一輪各做一次。low 拿著鎖的時候 high 要等；mid 不用鎖，但比 low 急。"""
+
+    @staticmethod
+    def semaphore(t, mid=20):  # mid 插在 low 前面，high 跟著一起等
+        return [(t, "STEP", "low", "WANT", 2), (t, "STEP", "low", "HOLD", 2), (t + 2, "STEP", "high", "WANT", 4),
+                (t + 4, "STEP", "mid", "RUN", 3), (t + 4 + mid, "STEP", "mid", "DONE", 3),
+                (t + 10 + mid, "STEP", "low", "DONE", 2), (t + 10 + mid, "STEP", "high", "HOLD", 4),
+                (t + 11 + mid, "STEP", "high", "DONE", 4)]
+
+    @staticmethod
+    def mutex(t, mid=20):  # low 暫時變成 4，mid 插不進來
+        return [(t, "STEP", "low", "WANT", 2), (t, "STEP", "low", "HOLD", 2), (t + 2, "STEP", "high", "WANT", 4),
+                (t + 10, "STEP", "low", "DONE", 4), (t + 10, "STEP", "high", "HOLD", 4),
+                (t + 11, "STEP", "high", "DONE", 4), (t + 11, "STEP", "mid", "RUN", 3),
+                (t + 11 + mid, "STEP", "mid", "DONE", 3)]
+
+    def run_(self, *rounds, **kw):
+        return cl.check(log(BOOT, *(e for r in rounds for e in r)), **kw)
+
+    def test_semaphore_rounds_are_inverted(self):
+        r = self.run_(self.semaphore(200), self.semaphore(400), inversion="yes", min_rounds=2)
+        self.assertEqual(r.errors, [])
+        self.assertEqual((r.rounds, r.inverted, r.waits, r.low_prio), (2, 2, [28, 28], {2}))
+
+    def test_mutex_rounds_are_not(self):
+        r = self.run_(self.mutex(200), self.mutex(400), inversion="no", min_rounds=2)
+        self.assertEqual(r.errors, [])
+        self.assertEqual((r.rounds, r.inverted, r.waits, r.low_prio), (2, 0, [8, 8], {4}))
+
+    def test_one_round_of_the_other_kind_fails(self):
+        mixed = self.semaphore(200), self.mutex(400)
+        self.assertTrue(any("反轉" in e for e in self.run_(*mixed, inversion="yes").errors))
+        self.assertTrue(any("反轉" in e for e in self.run_(*mixed, inversion="no").errors))
+
+    def test_too_few_rounds_fail(self):
+        self.assertTrue(any("輪" in e for e in self.run_(self.mutex(200), inversion="no", min_rounds=2).errors))
+
+    def test_round_cut_off_by_the_end_of_the_log_is_not_counted(self):
+        r = self.run_(self.mutex(200), self.mutex(400)[:5], inversion="no", min_rounds=1)
+        self.assertEqual((r.errors, r.rounds), ([], 1))
+
+    def test_round_with_a_missing_step_fails(self):
+        self.assertTrue(any("少了" in e for e in self.run_(self.mutex(200)[:-1], self.mutex(400), inversion="no").errors))
+
+    def test_high_must_ask_while_low_is_holding(self):
+        # high 沒有撞上 low 的話，兩種鎖都不會反轉，這一輪什麼都沒測到
+        lucky = [(t, *rest) for t, *rest in self.mutex(200)]
+        lucky.insert(5, lucky.pop(2))
+        lucky = [(200 + i, *e[1:]) for i, e in enumerate(lucky)]
+        self.assertTrue(any("沒有撞在一起" in e for e in self.run_(lucky, inversion="no").errors))
+
+
 class Fpu(unittest.TestCase):
     # 31 個暫存器從 1～31 開始，每圈各加 step：496 + 31 * step * rounds
     GOOD = [(6, "FPU", 0, 1, 20000, 620496), (9, "FPU", 1, 2, 20000, 1240496)]

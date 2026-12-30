@@ -10,8 +10,10 @@ static char s_out[1024];
 static size_t s_len;
 static uint32_t s_now;  /* board_millis() 回傳的時間 */
 static int s_locked;   /* 現在鎖了幾層 */
-static int s_unlocked_reads; /* 沒上鎖就讀時間或送字的次數 */
-static bool s_assert_mid_line; /* 下一次送事件送到第 5 個字元時，模擬中斷裡發生 assert */
+static int s_unlocked_reads; /* 沒上鎖就讀時間或交出一行的次數 */
+static bool s_fault_mid_write; /* 下一次交出一行的途中，模擬中斷裡發生 assert */
+static int s_halts;
+static size_t s_halted_at;      /* event_halt() 被呼叫時，已經交出多少字元；0 代表沒有呼叫過 */
 
 const char *board_name(void)
 {
@@ -39,26 +41,33 @@ uint32_t board_millis(void)
     return s_now;
 }
 
-void board_uart_write(const char *data, size_t len)
+void event_write(const char *line, size_t len)
 {
     s_unlocked_reads += s_locked == 0;
-    for (size_t i = 0; i < len; i++) {
-        if (s_assert_mid_line && i == 5u) {
-            s_assert_mid_line = false;
-            event_fault("ASSERT", "work");
-            event_assert("queue.c", 12);
-            return; /* 真的韌體在 assert 之後不會再送 */
-        }
-        s_out[s_len++] = data[i];
+    if (s_fault_mid_write) {
+        s_fault_mid_write = false;
+        event_fault("ASSERT", "work");
+        event_assert("queue.c", 12);
+        return; /* 真的韌體在 assert 之後不會再送 */
     }
+    memcpy(&s_out[s_len], line, len);
+    s_len += len;
     s_out[s_len] = '\0';
+}
+
+void event_halt(void)
+{
+    s_halts++;
+    s_halted_at = s_len;
 }
 
 void setUp(void)
 {
     s_len = 0;
     s_out[0] = '\0';
-    s_assert_mid_line = false;
+    s_fault_mid_write = false;
+    s_halts = 0;
+    s_halted_at = 0;
     s_locked = 0;
     s_now = 7;
     s_unlocked_reads = 0;
@@ -125,20 +134,31 @@ static void test_assert_line(void)
     TEST_ASSERT_NOT_NULL(strstr(s_out, ",7,ASSERT,port.c,343*"));
 }
 
-static void test_assert_in_the_middle_of_a_line_starts_a_new_line(void)
+/* 一行只交到一半就出事：那一行不見了，序號要跳過它，PC 端才知道少了一筆 */
+static void test_fault_while_handing_over_a_line_leaves_a_gap(void)
 {
     const uint32_t n = 3;
-    const char *second;
+    unsigned before;
 
-    s_assert_mid_line = true;
+    event_emit("A", NULL, 0);
+    before = first_seq(s_out);
+    setUp();
+    s_fault_mid_write = true;
     event_emit("BEAT", &n, 1);
-    second = strchr(s_out, '\n') + 1;
-    TEST_ASSERT_EQUAL_size_t(6, second - s_out);
-    TEST_ASSERT_EQUAL_UINT(first_seq(s_out) + 1u, first_seq(second));
-    TEST_ASSERT_NOT_NULL(strstr(second, ",7,FAULT,ASSERT,work*"));
-    /* 只有第一行前面要補換行，後面的不能再多出空行 */
-    TEST_ASSERT_NULL(strstr(second, "\n\n"));
-    TEST_ASSERT_NOT_NULL(strstr(second, ",ASSERT,queue.c,12*"));
+    TEST_ASSERT_EQUAL_UINT(before + 2u, first_seq(s_out));
+    TEST_ASSERT_NOT_NULL(strstr(s_out, ",7,FAULT,ASSERT,work*"));
+    TEST_ASSERT_NOT_NULL(strstr(s_out, ",ASSERT,queue.c,12*"));
+}
+
+/* 之前排隊的要先送完，而且只叫一次，之後的細節才能直接送 */
+static void test_fault_flushes_what_is_waiting_first(void)
+{
+    event_emit("A", NULL, 0);
+    s_halted_at = 0;
+    event_fault("HEAP", "work");
+    event_heap(1, 2);
+    TEST_ASSERT_EQUAL_INT(1, s_halts);
+    TEST_ASSERT_EQUAL_PTR(strstr(s_out, "FAULT"), strchr(s_out + s_halted_at, 'F'));
 }
 
 /* 每一種故障的細節，在序號與時間都最長的時候還是要放得下一行 */
@@ -175,7 +195,8 @@ int main(void)
     RUN_TEST(test_assert_does_not_take_the_lock);
     RUN_TEST(test_event_too_long_leaves_a_gap_and_no_half_line);
     RUN_TEST(test_assert_line);
-    RUN_TEST(test_assert_in_the_middle_of_a_line_starts_a_new_line);
+    RUN_TEST(test_fault_while_handing_over_a_line_leaves_a_gap);
+    RUN_TEST(test_fault_flushes_what_is_waiting_first);
     RUN_TEST(test_fault_details_fit_in_the_worst_case);
     RUN_TEST(test_long_file_name_still_gets_out);
     return UNITY_END();

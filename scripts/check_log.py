@@ -23,7 +23,7 @@ ARGS = {
     "RACE": (("0", "1"), NUMBER), "RATE": (("0",), NUMBER), "EXTI": (NUMBER, NUMBER, NUMBER, NUMBER, NUMBER),
     "STAT": (NUMBER, NUMBER, NUMBER, NUMBER), "TASK": (None, NUMBER, NUMBER),
     "FAULT": (("ASSERT", "STACK", "HEAP", "CPU"), None), "REGS": (HEX32, HEX32), "FSR": (HEX32, HEX32, HEX32),
-    "HEAP": (NUMBER, NUMBER),
+    "HEAP": (NUMBER, NUMBER), "STEP": (("low", "mid", "high"), ("WANT", "HOLD", "RUN", "DONE"), NUMBER),
 }
 
 # 每一種 FAULT 後面一定要跟著哪些細節
@@ -66,6 +66,10 @@ class Result:
     tasks: dict = field(default_factory=dict)  # 名稱 -> (stack 最小餘裕, CPU 最低 %, CPU 最高 %)
     status: int = 0  # 完整的狀態回報有幾次
     heap_min: int = None
+    rounds: int = 0  # 優先權反轉的實驗跑了幾輪
+    inverted: int = 0  # 其中幾輪 mid 先於 high 完成
+    waits: list = field(default_factory=list)  # 每一輪 high 從要鎖到拿到鎖等了幾 ms
+    low_prio: set = field(default_factory=set)  # low 放開鎖之前的優先權
     exti: tuple = None  # 最後一次回報的（收下, 略過, 丟掉, 處理, 還在排隊）
     led_writes: list = None  # 模擬器記下的 LED 暫存器寫入 [(編號, 亮不亮)]，不含開機那兩次
     led_expected: dict = field(default_factory=dict)  # 編號 -> 應該切換幾次
@@ -387,6 +391,33 @@ def _check_status(res, minimum):
         res.errors.append(f"完整的狀態回報只有 {res.status} 次，至少要 {minimum} 次")
 
 
+def _check_inversion(res, inversion, minimum):
+    """每一輪從 low 要鎖開始。反轉＝不用鎖、又比 high 不急的 mid，竟然比 high 先做完。"""
+    rounds = []
+    for r in res.records:
+        if r.evt == "STEP":
+            if r.args[:2] == ("low", "WANT"):
+                rounds.append({})
+            if rounds:
+                rounds[-1][r.args[:2]] = r
+    steps = {(t, s) for t in ("low", "high") for s in ("WANT", "HOLD", "DONE")} | {("mid", "RUN"), ("mid", "DONE")}
+    for i, rnd in enumerate(rounds):
+        if set(rnd) != steps:
+            if i < len(rounds) - 1:  # 最後一輪可能被紀錄的結尾切斷，不算
+                res.errors.append(f"{rnd['low', 'WANT'].ms} ms 那一輪少了步驟：{sorted(steps - set(rnd))}")
+            continue
+        res.rounds += 1
+        if not rnd["low", "HOLD"].seq < rnd["high", "WANT"].seq < rnd["low", "DONE"].seq:
+            res.errors.append(f"{rnd['low', 'WANT'].ms} ms 那一輪，high 和 low 沒有撞在一起，什麼都沒測到")
+        res.inverted += rnd["mid", "DONE"].seq < rnd["high", "DONE"].seq
+        res.waits.append(rnd["high", "HOLD"].ms - rnd["high", "WANT"].ms)
+        res.low_prio.add(int(rnd["low", "DONE"].args[2]))
+    if inversion and res.inverted != (res.rounds if inversion == "yes" else 0):
+        res.errors.append(f"{res.rounds} 輪裡有 {res.inverted} 輪優先權反轉，應該{'每一輪都有' if inversion == 'yes' else '一輪都沒有'}")
+    if inversion and res.rounds < (minimum or 1):
+        res.errors.append(f"只跑了 {res.rounds} 輪，至少要 {minimum or 1} 輪")
+
+
 def _check_beats(res, period):
     beats = [r for r in res.records if r.evt == "BEAT"]
     res.beats = len(beats)
@@ -419,7 +450,8 @@ def _check_fpu(res, minimum):
 
 def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=None, expect_assert=None, min_fpu=None,
           led_ms=None, late_in_work=False, count_ms=None, min_race=None,
-          edges=None, expect_drops=False, expect_fault=None, min_status=None):
+          edges=None, expect_drops=False, expect_fault=None, min_status=None, inversion=None,
+          min_rounds=None):
     res = Result()
     _check_stream(lines, res)
     if not res.records:
@@ -430,6 +462,7 @@ def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=No
     _check_status(res, min_status)
     _check_fpu(res, min_fpu)
     _check_race(res, min_race)
+    _check_inversion(res, inversion, min_rounds)
     if beat_ms is not None:
         _check_beats(res, beat_ms)
     if presses is not None:
@@ -465,6 +498,10 @@ def summary(res):
         out.append(f"狀態回報 {res.status} 次，heap 最少剩過 {res.heap_min} bytes。各 task 的 stack 最小餘裕與 CPU 使用率：")
         for name, (left, lo, hi) in sorted(res.tasks.items(), key=lambda kv: -kv[1][2]):
             out.append(f"  {name:<8} 剩 {left:>4} bytes，CPU {lo:.1f}～{hi:.1f}%")
+    if res.waits:
+        out.append(f"共 {res.rounds} 輪，中優先權先於高優先權完成 {res.inverted} 輪")
+        out.append(f"高優先權等鎖：最短 {min(res.waits)}／中位 {statistics.median(res.waits):g}／最長 {max(res.waits)} ms")
+        out.append(f"低優先權放開鎖之前的優先權：{'、'.join(map(str, sorted(res.low_prio)))}")
     if res.exti:
         out.append("EXTI：收下 {} 個邊緣，略過 {} 個，queue 滿丟掉 {} 個，處理 {} 個".format(*res.exti)
                    + (f"，還在排隊 {res.exti[4]} 個" if res.exti[4] else ""))
@@ -490,13 +527,16 @@ def main():
     ap.add_argument("--expect-drops", action="store_true", help="queue 必須滿過（對照組用）")
     ap.add_argument("--expect-fault", metavar="種類:task", help="韌體必須停機，並回報這個種類與 task（負向測試用）")
     ap.add_argument("--min-status", type=int, metavar="N", help="至少要有 N 次完整的狀態回報")
+    ap.add_argument("--inversion", choices=("yes", "no"), help="優先權反轉的實驗：每一輪都要發生，或一輪都不能發生")
+    ap.add_argument("--min-rounds", type=int, metavar="N", help="至少要有 N 輪")
     a = ap.parse_args()
     lines = a.log.read_text("ascii", "replace").splitlines()
     presses = [tuple(p) for p in json.loads(a.presses.read_text())] if a.presses else None
     gpio = a.gpio_log.read_text("utf-8", "replace").splitlines() if a.gpio_log else None
     res = check(lines, presses, gpio, a.allow_missed_in_work, a.beat_ms, a.expect_assert, a.min_fpu,
                 a.led_ms, a.late_in_work, a.count_ms, a.min_race,
-                json.loads(a.edges.read_text()) if a.edges else None, a.expect_drops, a.expect_fault, a.min_status)
+                json.loads(a.edges.read_text()) if a.edges else None, a.expect_drops, a.expect_fault, a.min_status,
+                a.inversion, a.min_rounds)
     print("\n".join(summary(res)))
     for e in res.errors:
         print(f"不通過：{e}")

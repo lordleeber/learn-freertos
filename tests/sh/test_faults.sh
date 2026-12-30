@@ -48,16 +48,15 @@ for name in stack stack_skip heap cpu assert low_stack cpu_main isr stack_hook; 
     echo "$name：$(grep -o 'FAULT,[^*]*' "$WORK/$name.sim/uart.log")"
 done
 # 沒有護欄時要真的「說不出是誰」，而不是編不過或沒跑起來。
-# 2 是逾時：韌體停住了，卻什麼都沒說；1 是判定不通過：沒有人發現，或很晚才在別的地方出事
-expect_code stack_bare 2
-expect_code stack_skip_bare 1
+# 溢位弄壞了什麼，要看記憶體怎麼排，所以下場每次改版都可能不同：安靜地停住（2）、很晚才在別的地方出事，
+# 或送出亂七八糟的內容（1）。共同點是報不出 STACK,culprit
 for name in stack_bare stack_skip_bare; do
     log=$WORK/$name.sim/uart.log
+    [[ $(<"$WORK/$name.code") == [12] ]] || expect_code "$name" '1 或 2'
+    grep -q '^\$[0-9]*,1000,LED' "$log" || { cat "$WORK/$name.out" >&2; fail "$name：沒有跑到出事的時間"; }
     ! grep -q 'FAULT,STACK,culprit' "$log" || fail "$name：沒有護欄也抓得到，代表護欄沒有作用"
-    (($(tail -n 1 "$log" | cut -d, -f2) >= 1000)) || fail "$name：還沒到出事的時間就停了"
     if late=$(grep FAULT "$log"); then
-        IFS=, read -r _ ms _ kind who <<<"${late%\**}"
-        echo "$name（沒有護欄）：$((ms - 1000)) ms 之後才出事，而且報成 $kind,$who"
+        echo "$name（沒有護欄）：報成別的，$late"
     else
         echo "$name（沒有護欄）：沒有任何訊息，最後一行是 $(tail -n 1 "$log")"
     fi
