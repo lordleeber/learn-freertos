@@ -5,13 +5,14 @@
 # 可以重複執行：已經裝好而且版本正確的會跳過，其他任何狀況都停下來報錯。
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# -P：git 回報的是實際路徑，repo 放在符號連結底下時才比得起來
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 TOOLS=$ROOT/.tools
 THIRD=$ROOT/third_party
 
 die() { echo "setup: 錯誤：$*" >&2; exit 1; }
 
-for cmd in curl git tar sha256sum cmake ninja python3 gcc; do
+for cmd in curl git tar sha256sum cmake ninja python3 gcc pgrep setsid timeout; do
     command -v "$cmd" >/dev/null || die "找不到 $cmd，請先照 README 的「系統套件」安裝"
 done
 [[ $(uname -s)-$(uname -m) == Linux-x86_64 ]] ||

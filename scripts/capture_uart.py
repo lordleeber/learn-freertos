@@ -22,7 +22,8 @@ def main():
     ap.add_argument("--input", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    with open(a.input, "rb") as uart, open(a.out, "wb") as out:
+    # 輸出不緩衝：逾時會被 SIGTERM 結束，已經收到的事件要留下來給人判斷
+    with open(a.input, "rb") as uart, open(a.out, "wb", buffering=0) as out:
         for line in uart:
             if not line.endswith(b"\n"):
                 break

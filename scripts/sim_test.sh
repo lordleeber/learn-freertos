@@ -17,6 +17,8 @@ QEMU=$ROOT/.tools/qemu-arm/bin/qemu-system-arm
 FIRMWARE=$ROOT/build/qemu/firmware.bin
 LIMIT=${SIM_LIMIT_S:-60}
 
+# 少了 pgrep，下面的殘留檢查會變成永遠通過
+command -v pgrep >/dev/null || { echo "sim: 找不到 pgrep，請安裝 procps" >&2; exit 1; }
 [[ -x $QEMU ]] || { echo "sim: 找不到 QEMU，請先執行 scripts/setup.sh" >&2; exit 1; }
 [[ -f $FIRMWARE ]] || { echo "sim: 找不到 $FIRMWARE，請先編譯 qemu 韌體" >&2; exit 1; }
 

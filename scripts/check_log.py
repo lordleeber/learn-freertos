@@ -13,7 +13,9 @@ from pathlib import Path
 
 PROTOCOL_VERSION = "1"
 LINE_MAX = 64  # 含換行
-ARG_COUNT = {"BOOT": 3, "LED": 2, "BTN": 1, "WORK": 1}
+# 每個事件的參數允許哪些值；None 代表不限制內容，只檢查個數
+ON_OFF = ("0", "1")
+ARGS = {"BOOT": (None, None, None), "LED": (("0", "1"), ON_OFF), "BTN": (ON_OFF,), "WORK": (ON_OFF,)}
 
 LINE_RE = re.compile(r"\$(\d+),(\d+),([A-Z]+)((?:,[^$,*]*)*)\*([0-9A-F]{2})", re.ASCII)
 BSRR_RE = re.compile(r"(GPIO[A-Z]): unimplemented device write \(size 4, offset 0x018, value 0x([0-9a-f]{8})\)")
@@ -61,50 +63,65 @@ def parse_line(line):
     return Record(int(m[1]), int(m[2]), m[3], tuple(m[4].split(",")[1:]))
 
 
+def _args_ok(r):
+    allowed = ARGS[r.evt]
+    return len(r.args) == len(allowed) and all(ok is None or a in ok for a, ok in zip(r.args, allowed))
+
+
 def _check_stream(lines, res):
+    """檢查每一行與前後關係。只有內容合法的事件會放進 res.records，給後面的檢查用。"""
+    prev = None
     for n, line in enumerate(lines, 1):
         try:
-            res.records.append(parse_line(line))
+            r = parse_line(line)
         except BadLine as e:
             res.errors.append(f"第 {n} 行{e}：{line!r}")
-    recs = res.records
-    if not recs:
-        res.errors.append("沒有任何有效事件")
-        return
-    if recs[0].evt != "BOOT" or recs[0].seq != 0:
-        res.errors.append("第一筆不是序號 0 的 BOOT")
-    prev = None
-    for r in recs:
-        if r.evt not in ARG_COUNT:
-            res.errors.append(f"不認得的事件：{r}")
-        elif len(r.args) != ARG_COUNT[r.evt]:
-            res.errors.append(f"參數個數不對：{r}")
-        elif r.evt == "BOOT" and r.args[2] != PROTOCOL_VERSION:
-            res.errors.append(f"格式版本是 {r.args[2]}，這支腳本只認得 {PROTOCOL_VERSION}")
-        elif r.evt != "BOOT" and r.args[-1] not in ("0", "1"):
-            res.errors.append(f"最後一個參數要是 0 或 1：{r}")
-        if prev is not None:
-            if r.evt == "BOOT":
-                res.errors.append(f"執行中途重啟（{prev.ms} ms 之後）")
-            else:
-                if r.seq != prev.seq + 1:
-                    res.errors.append(f"序號不連續：{prev.seq} 之後是 {r.seq}")
-                if r.ms < prev.ms:
-                    res.errors.append(f"時間倒退：{prev.ms} ms 之後是 {r.ms} ms")
+            continue
+        if prev is None:
+            if r.evt != "BOOT" or r.seq != 0:
+                res.errors.append("第一筆不是序號 0 的 BOOT")
+        elif r.evt == "BOOT":
+            res.errors.append(f"執行中途重啟（{prev.ms} ms 之後）")
+        else:
+            if r.seq != prev.seq + 1:
+                res.errors.append(f"序號不連續：{prev.seq} 之後是 {r.seq}")
+            if r.ms < prev.ms:
+                res.errors.append(f"時間倒退：{prev.ms} ms 之後是 {r.ms} ms")
         prev = r
 
+        if r.evt not in ARGS:
+            res.errors.append(f"不認得的事件：{r}")
+        elif not _args_ok(r):
+            res.errors.append(f"參數不對：{r}")
+        else:
+            if r.evt == "BOOT" and r.args[2] != PROTOCOL_VERSION:
+                res.errors.append(f"格式版本是 {r.args[2]}，這支腳本只認得 {PROTOCOL_VERSION}")
+            res.records.append(r)
+    if not res.records:
+        res.errors.append("沒有任何有效事件")
 
-def _check_leds(res):
+
+def _check_alternates(res):
+    """LED、BTN、WORK 都從 0 開始，每一筆事件一定是變化。"""
+    state = {}
+    for r in res.records:
+        if r.evt == "BOOT":
+            continue
+        key = (r.evt, *r.args[:-1])
+        if state.get(key, "0") == r.args[-1]:
+            res.errors.append(f"{' '.join(key)} 沒有交替：{r}")
+        state[key] = r.args[-1]
+
+
+def _led_intervals(res):
     last = {}
     for r in res.records:
-        if r.evt != "LED" or len(r.args) != 2:
+        if r.evt != "LED":
             continue
-        led, on = int(r.args[0]), r.args[1]
+        led = int(r.args[0])
         if led in last:
-            if last[led][1] == on:
-                res.errors.append(f"LED {led} 沒有交替亮滅：{r}")
-            res.led_intervals.setdefault(led, []).append(r.ms - last[led][0])
-        last[led] = (r.ms, on)
+            res.led_intervals.setdefault(led, []).append(r.ms - last[led])
+        last[led] = r.ms
 
 
 def _work_windows(records):
@@ -120,6 +137,7 @@ def _work_windows(records):
 
 def _check_buttons(res, presses, allow_missed_in_work):
     downs = [r.ms for r in res.records if r.evt == "BTN" and r.args == ("1",)]
+    ups = [r.ms for r in res.records if r.evt == "BTN" and r.args == ("0",)]
     if presses and res.records[-1].ms < presses[-1][1]:
         res.errors.append(f"紀錄在 {res.records[-1].ms} ms 提早結束，最後一次按鍵還沒按完")
     windows = _work_windows(res.records)
@@ -130,9 +148,13 @@ def _check_buttons(res, presses, allow_missed_in_work):
         hit = next((i for i, t in enumerate(downs) if i not in used and a <= t <= b + 1), None)
         if hit is not None:
             used.add(hit)
+            up = next((t for t in ups if t >= downs[hit]), None)
+            if up is not None and up < b:
+                res.errors.append(f"{a}～{b} ms 的按鍵太早回報放開：{up} ms")
             continue
         res.missed.append((a, b))
-        explained = any(s <= a and b <= e for s, e in windows)
+        # 阻塞工作在 e 結束後，主迴圈先睡到 e+1 才讀按鍵；b 是放開的時間，不算按著
+        explained = any(s <= a and b <= e + 1 for s, e in windows)
         if not explained:
             res.errors.append(f"漏接 {a}～{b} ms 的按鍵，而且無法用阻塞工作解釋")
         elif not allow_missed_in_work:
@@ -158,7 +180,7 @@ def _check_gpio(res, gpio):
         res.errors.append("開機時沒有先把兩個 LED 寫成滅")
         return
     writes = writes[len(LED_INIT):]
-    claimed = [tuple(map(int, r.args)) for r in res.records if r.evt == "LED" and len(r.args) == 2]
+    claimed = [tuple(map(int, r.args)) for r in res.records if r.evt == "LED"]
     # 模擬器停下來之前可能多跑一小段，所以只比到 UART 紀錄結束為止
     if writes[:len(claimed)] != claimed:
         n = next((i for i, c in enumerate(claimed) if i >= len(writes) or writes[i] != c), 0)
@@ -170,7 +192,8 @@ def check(lines, presses=None, gpio=None, allow_missed_in_work=False):
     _check_stream(lines, res)
     if not res.records:
         return res
-    _check_leds(res)
+    _check_alternates(res)
+    _led_intervals(res)
     if presses is not None:
         _check_buttons(res, presses, allow_missed_in_work)
     if gpio is not None:

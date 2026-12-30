@@ -75,6 +75,12 @@ class Stream(unittest.TestCase):
     def test_unknown_event_fails(self):
         self.assertTrue(any("不認得" in e for e in self.errs(log(BOOT, (1, "NOPE")))))
 
+    def test_bad_arguments_are_reported_not_crashed_on(self):
+        for bad in ((5, "LED", "x", 1), (5, "LED", 7, 1), (5, "LED", 0, 2), (5, "LED", 1), (5, "BTN", "")):
+            with self.subTest(bad):
+                r = cl.check(log(BOOT, bad), presses=[(1, 2)], gpio=[])
+                self.assertTrue(any("參數" in e for e in r.errors))
+
     def test_wrong_protocol_version_fails(self):
         self.assertTrue(any("版本" in e for e in self.errs(log((0, "BOOT", "x", 1, 2)))))
 
@@ -107,6 +113,27 @@ class Buttons(unittest.TestCase):
         r = self.run_((105, "BTN", 1), (121, "BTN", 0), (310, "WORK", 1), (360, "WORK", 0),
                       (505, "BTN", 1), (521, "BTN", 0), allow=True)
         self.assertTrue(any("無法用阻塞工作解釋" in e for e in r.errors))
+
+    def test_missed_press_ending_right_after_work_is_explained(self):
+        # WORK,0 之後主迴圈先睡 1 ms 才讀按鍵，所以在 e+1 放開（不含）的按鍵也看不到
+        base = [(105, "BTN", 1), (121, "BTN", 0), (290, "WORK", 1)]
+        tail = [(505, "BTN", 1), (521, "BTN", 0)]
+        self.assertEqual(self.run_(*base, (319, "WORK", 0), *tail, allow=True).errors, [])
+        self.assertTrue(self.run_(*base, (318, "WORK", 0), *tail, allow=True).errors)
+
+    def test_lost_release_fails(self):
+        r = self.run_((105, "BTN", 1), (300, "BTN", 1), (321, "BTN", 0), (505, "BTN", 1), (521, "BTN", 0))
+        self.assertTrue(any("沒有交替" in e for e in r.errors))
+
+    def test_release_reported_before_it_happened_fails(self):
+        r = self.run_((105, "BTN", 1), (110, "BTN", 0), (300, "BTN", 1), (321, "BTN", 0),
+                      (505, "BTN", 1), (521, "BTN", 0))
+        self.assertTrue(any("太早" in e for e in r.errors))
+
+    def test_release_without_press_fails(self):
+        r = self.run_((50, "BTN", 0), (105, "BTN", 1), (121, "BTN", 0), (300, "BTN", 1), (321, "BTN", 0),
+                      (505, "BTN", 1), (521, "BTN", 0))
+        self.assertTrue(any("沒有交替" in e for e in r.errors))
 
     def test_spurious_press_fails(self):
         r = self.run_((105, "BTN", 1), (121, "BTN", 0), (200, "BTN", 1), (210, "BTN", 0),
