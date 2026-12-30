@@ -433,6 +433,11 @@ def _check_burst(res, burst):
             batches.append((range(first, last + 1), r))
         elif r.evt == "ITEM":
             items.append(int(r.args[0]))
+    due = 0
+    for numbers, r in batches:
+        if numbers.start != due:
+            res.errors.append(f"{r.ms} ms 那一批從 {numbers.start} 開始，和前面接不上，應為 {due}")
+        due = numbers.stop
     batches = batches[:-1]  # 最後一批可能還沒處理完，紀錄就結束了
     if not batches:
         res.errors.append("沒有任何一批完整的紀錄")

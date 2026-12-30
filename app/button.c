@@ -67,7 +67,8 @@ static void on_sample(TimerHandle_t timer)
         unsent = debounce_sample(&deb, board_button_pressed());
     }
     if (unsent) {
-        unsent = !link_send(deb.pressed ? MSG_PRESS : MSG_RELEASE); /* 失敗就下一毫秒再送，不會弄丟 */
+        /* queue 滿了就下一毫秒再送。換成 notification 的話不會失敗，但可能蓋掉還沒收走的 EDGE */
+        unsent = !link_send(deb.pressed ? MSG_PRESS : MSG_RELEASE);
     }
     if (!unsent && debounce_idle(&deb)) {
         (void)xTimerStop(timer, 0); /* 排不進去也沒關係，下一毫秒會再試一次 */
@@ -132,7 +133,7 @@ void button_start(void)
     ok = xTimerStart(s_sampler, 0);
     configASSERT(ok == pdPASS);
 
-    /* 最後才打開中斷：它一進來就會用到上面的 queue。
+    /* 最後才打開中斷：它一進來就會送訊息，所以 link_init() 要先做完。
      * 建立 task 之後、排程器啟動之前，核心擋著優先權數字 5 以上的中斷，所以這時還不會真的進來 */
     board_button_irq_init(BUTTON_IRQ_PRIO);
 }

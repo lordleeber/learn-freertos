@@ -577,9 +577,14 @@ class Burst(unittest.TestCase):
     def batch(t, first, got):
         return [(t, "ITEM", got[0]), (t + 4, "BURST", first, first + 4), *((t + 5, "ITEM", n) for n in got[1:])]
 
+    @staticmethod
+    def last(batches):  # 接在後面的那一批
+        end = max(int(e[3]) for b in batches for e in b if e[1] == "BURST")
+        return end + 1, end + 5
+
     def run_(self, burst, *batches):
         # 最後一批不算，所以補一批空的
-        return cl.check(log(BOOT, *(e for b in batches for e in b), (900, "BURST", 90, 94)), burst=burst)
+        return cl.check(log(BOOT, *(e for b in batches for e in b), (900, "BURST", *self.last(batches))), burst=burst)
 
     def test_all_received(self):
         r = self.run_("all", self.batch(100, 0, [0, 1, 2, 3, 4]), self.batch(200, 5, [5, 6, 7, 8, 9]))
@@ -603,6 +608,11 @@ class Burst(unittest.TestCase):
         for got in ([0, 2, 1, 3, 4], [0, 1, 1, 2, 3, 4]):
             with self.subTest(got):
                 self.assertTrue(any("順序" in e for e in self.run_("all", self.batch(100, 0, got)).errors))
+
+    def test_a_whole_batch_missing_fails(self):
+        r = self.run_("all", self.batch(100, 0, [0, 1, 2, 3, 4]), self.batch(300, 10, [10, 11, 12, 13, 14]))
+        self.assertTrue(any("接不上" in e for e in r.errors))
+        self.assertTrue(any("接不上" in e for e in self.run_("all", self.batch(100, 5, [5, 6, 7, 8, 9])).errors))
 
     def test_no_batches_fails(self):
         self.assertTrue(cl.check(log(BOOT, (1, "BEAT", 0)), burst="all").errors)

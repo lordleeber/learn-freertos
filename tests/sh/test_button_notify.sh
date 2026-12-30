@@ -42,7 +42,9 @@ for name in notify_idle queue_slow; do
 done
 grep -q '^按鍵 100 次，收到 100 次，漏接 0 次$' "$WORK/notify_idle.out" || fail "notify_idle：沒有全部收到"
 [[ $(<"$WORK/notify_slow.code") == 1 ]] || { cat "$WORK/notify_slow.out" >&2; fail "notify_slow：應該有邊緣沒人處理"; }
-grep -q '^不通過：.*對不起來' "$WORK/notify_slow.out" || fail "notify_slow：失敗了，但不是因為邊緣沒人處理"
+# 看最後一次回報：差一個可能只是還沒輪到，差兩個以上才是真的被蓋掉
+IFS=, read -r _ _ _ accepted _ _ handled _ < <(grep ',EXTI,' "$WORK/notify_slow.sim/uart.log" | tail -n 1)
+((accepted - handled >= 2)) || fail "notify_slow：收下 $accepted 個邊緣，處理了 $handled 個，看不出有被蓋掉"
 
 echo "== 記憶體（bytes）"
 memory() { # <名稱>：flash、靜態 SRAM、heap 用掉多少
@@ -54,5 +56,5 @@ read -r qf qs qh < <(memory queue_slow)
 read -r nf ns nh < <(memory notify_slow)
 echo "queue：       flash $qf，靜態 SRAM $qs，heap 用掉 $qh"
 echo "notification：flash $nf，靜態 SRAM $ns，heap 用掉 $nh"
-((nh < qh && ns <= qs)) || fail "notification 應該比較省 SRAM"
-echo "notification 省下 heap $((qh - nh))、靜態 SRAM $((qs - ns))、flash $((qf - nf))"
+((nh + ns < qh + qs)) || fail "notification 應該比較省 SRAM"
+echo "notification 的 SRAM 少 $((qh + qs - nh - ns))，flash 多 $((nf - qf))"

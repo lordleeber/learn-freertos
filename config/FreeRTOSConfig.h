@@ -105,5 +105,6 @@
 #define INCLUDE_uxTaskPriorityGet 1 /* 看得到 mutex 暫時把優先權調高 */
 #define INCLUDE_vTaskDelay 1
 #define INCLUDE_xTaskDelayUntil 1
+#define INCLUDE_vTaskSuspend 1 /* 有它，portMAX_DELAY 才是「永遠等」。預設只是等 49.7 天 */
 
 #endif

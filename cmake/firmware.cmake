@@ -79,6 +79,7 @@ target_compile_definitions(emit_race PRIVATE PRIO_LOG=2)
 add_rtos_firmware(emit_race_nolock tests/fw/emit_race.c)
 target_compile_definitions(emit_race_nolock PRIVATE PRIO_LOG=2 EVENT_LOCK=0) # 對照組：沒有保護
 # 連續送好幾筆：兩個韌體只差 app/link.c 用哪一種做法
+list(FILTER EXTRA_DEFINES EXCLUDE REGEX "^BUTTON_NOTIFY=") # 做法由下面各自決定
 add_rtos_firmware(burst_queue tests/fw/burst.c app/link.c)
 add_rtos_firmware(burst_notify tests/fw/burst.c app/link.c)
 target_compile_definitions(burst_notify PRIVATE BUTTON_NOTIFY=1)
