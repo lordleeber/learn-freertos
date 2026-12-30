@@ -20,6 +20,11 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME py_check_log
     COMMAND Python3::Interpreter -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/py")
 
+# 教學頁：docs/*.html 要和模板一致（節錄因此和程式逐字相同），連結與圖的結構也要對
+add_test(NAME book_in_sync COMMAND "${CMAKE_SOURCE_DIR}/scripts/build_book.py" --check)
+add_test(NAME book_structure
+    COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/scripts/check_book.py" "${CMAKE_SOURCE_DIR}/docs")
+
 # 這幾項要先編好 qemu 韌體，scripts/test_all.sh 會照順序做
 foreach(name link_limit lifecycle repeatable heartbeat rtos_asserts fpu_context tick_rate)
     add_test(NAME sh_${name} COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/sh/test_${name}.sh")

@@ -1,0 +1,7 @@
+事件 121 筆，最後時間 60000 ms
+心跳 120 筆，間隔最小 500／中位 500／最大 500 ms
+結果：通過
+qemu/superloop       flash   2180 bytes，SRAM   2072 bytes
+qemu/rtos            flash   5840 bytes，SRAM  18704 bytes
+blackpill/superloop  flash   2120 bytes，SRAM   2072 bytes
+blackpill/rtos       flash   5844 bytes，SRAM  18704 bytes

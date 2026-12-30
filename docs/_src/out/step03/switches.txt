@@ -1,0 +1,7 @@
+      1 taking pending nonsecure exception 11
+      1 taking pending nonsecure exception 14
+    500 taking pending nonsecure exception 15
+      2 taking pending nonsecure exception 14
+    500 taking pending nonsecure exception 15
+      2 taking pending nonsecure exception 14
+    500 taking pending nonsecure exception 15
