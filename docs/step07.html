@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>第 7 步：最急的 task，為什麼反而最晚</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+TC:wght@400;500;700&amp;display=swap">
+<style>
+/* 全書共用的樣式。只做暗色：黑色電路板、鍍金焊盤、藍色 LED。
+   顏色＝誰在執行，每一章都一樣：
+     --app 我們寫的程式   --ker FreeRTOS 核心   --hw 硬體   --pc 電腦端（腳本、QEMU） */
+:root {
+  color-scheme: dark;
+  --bg: #0f1113; --panel: #171a1d; --panel-2: #1e2226; --line: #2f353b;
+  --fg: #dfe4e8; --muted: #9aa4ad; --strong: #f5f7f8;
+  --app: #7fd1a0; --ker: #6cb6ff; --hw: #dfb765; --pc: #c9a7ff;
+  --ok: #7fd1a0; --bad: #ff8a80; --term: #f0d58c;
+  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "WenQuanYi Zen Hei", sans-serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16.5px/1.8 var(--sans); }
+.page { max-width: 67.5rem; margin: 0 auto; padding: 1.25rem; }
+a { color: var(--ker); }
+h1 { margin: .3rem 0 .8rem; font-size: 2.4rem; line-height: 1.25; color: var(--strong); }
+h2 { margin: 4rem 0 1rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: 1.65rem; line-height: 1.4; color: var(--strong); }
+h3 { margin: 2.2rem 0 .7rem; font-size: 1.18rem; line-height: 1.5; color: var(--strong); }
+p, ul, ol { margin: 0 0 1rem; }
+li { margin-bottom: .35rem; }
+strong { color: var(--strong); }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .term { color: var(--term); }
+code, pre { font-family: var(--mono); font-variant-ligatures: none; }
+code { font-size: .87em; background: var(--panel-2); padding: .1em .35em; border-radius: 4px; }
+pre { margin: 0; overflow-x: auto; font-size: .84rem; line-height: 1.65; }
+
+/* 導覽列與章首 */
+nav.chap { display: flex; gap: 1.5rem; padding: .6rem 0; font-size: .92rem; }
+nav.chap .next { margin-left: auto; }
+nav.chap .off { color: var(--muted); }
+.badge { display: inline-block; padding: .1rem .7rem; border-radius: 4px; background: var(--hw); color: #17120a; font-weight: 700; }
+.lead { font-size: 1.12rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.legend li { margin: 0; }
+.legend li::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; border-radius: 2px; background: var(--c); }
+
+/* 表格、卡片、說明框 */
+table { width: 100%; margin: 0 0 1.4rem; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: .55rem .8rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; background: var(--panel); }
+td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.new { color: var(--app); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin: 0 0 1.4rem; }
+.cards > div, .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.cards h4, .box h4 { margin: 0 0 .5rem; font-size: 1.03rem; color: var(--strong); }
+.cards > div > :last-child, .box > :last-child { margin-bottom: 0; }
+.box { margin: 0 0 1.4rem; }
+.box table { margin-top: .6rem; }
+
+/* 指令、輸出、節錄：三種要一眼分得出來 */
+.cmd, .out, figure { margin: 0 0 1.4rem; }
+.cmd > p, .out > p, .code > .cap { margin: 0; padding: .35rem .9rem; font-size: .84rem; color: var(--muted); }
+.cmd { background: #14211a; border-left: 4px solid var(--app); border-radius: 0 8px 8px 0; }
+.cmd > p { color: var(--app); }
+.cmd pre { padding: 0 .9rem .8rem; }
+.out { background: #0a0b0c; border: 1px solid var(--line); border-radius: 8px; }
+.out pre { padding: 0 .9rem .8rem; color: #c4ccd3; }
+.mk { color: var(--term); font-weight: 400; }
+ol.notes { list-style: none; padding: 0; }
+.code { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.code > .cap { background: var(--panel-2); }
+.code > .cap b { color: var(--fg); font-family: var(--mono); font-weight: 500; margin-right: .6em; }
+.code pre { padding: .6rem 0; }
+.ln { display: block; padding: 0 .9rem 0 4.2rem; min-height: 1.65em; min-width: max-content; }
+.ln::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-left: -3.7rem; margin-right: 1.1rem; text-align: right; color: #66707a; user-select: none; }
+.ln.hl { background: #29303a; box-shadow: inset 4px 0 0 var(--ker); }
+.code i { font-style: normal; }
+.cmt { color: #93a18f; } .str { color: #e6b98a; } .pre, .kw { color: #8fc1ff; } .num { color: #d9c08a; } .type { color: #86d3cd; }
+
+/* 手繪圖。class 名稱是 check_book.py 認得的那一組 */
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1rem .8rem; }
+.fig svg { display: block; width: 100%; height: auto; }
+.fig figcaption { margin-top: .6rem; font-size: .93rem; color: var(--muted); }
+.fig svg text { font-family: var(--sans); font-variant-ligatures: none; }
+.s-lbl { fill: var(--fg); font-size: 13px; }
+.s-sm { fill: var(--muted); font-size: 11.5px; }
+.fig svg .s-mono { fill: var(--muted); font-size: 11.5px; font-family: var(--mono); }
+.fig svg .s-key { fill: var(--fg); font-size: 12.5px; font-family: var(--mono); }
+.s-box { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
+.s-app { stroke: var(--app); } .s-ker { stroke: var(--ker); } .s-hw { stroke: var(--hw); } .s-pc { stroke: var(--pc); }
+.f-app { fill: var(--app); } .f-ker { fill: var(--ker); } .f-hw { fill: var(--hw); } .f-pc { fill: var(--pc); } .f-bad { fill: var(--bad); }
+.arr { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+.fig svg a:hover rect { fill: #2a3038; }
+
+/* 常見錯誤與自我測驗 */
+.errs { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+.errs > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.errs h4 { margin: 0 0 .5rem; color: var(--bad); font-size: 1rem; }
+.errs p { margin: 0 0 .5rem; font-size: .95rem; }
+details { margin: 0 0 .7rem; padding: .7rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+summary { cursor: pointer; color: var(--strong); }
+details p { margin: .6rem 0 0; }
+.tl { position: relative; height: 1.5rem; margin: .2rem 0; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.tl i { position: absolute; top: 0; bottom: 0; background: var(--app); }
+.tl i.lock { background: var(--hw); }
+.tl i.wait { background: none; border: 1px dashed var(--bad); box-sizing: border-box; }
+.tl-row { display: grid; grid-template-columns: 4rem 1fr; gap: .6rem; align-items: center; }
+</style>
+</head>
+<body>
+<div class="page">
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step06.html">← 第 6 步</a><span class="off next">下一章還沒寫 →</span></nav>
+
+<span class="badge">Step 7</span>
+<h1>最急的 task，為什麼反而最晚</h1>
+<p class="lead">優先權高的先跑，這是前幾章的規則。這一步故意做出一個情況：最急的 task，被一個完全不相干的 task 擋住。這叫做<strong>優先權反轉</strong>。看清楚它怎麼發生，再換一種鎖修好。</p>
+
+<table>
+<thead><tr><th>小節</th><th>檔案</th><th>做什麼</th></tr></thead>
+<tbody>
+<tr><td><a href="#s1">7.1</a>～<a href="#s4">7.4</a></td><td class="new"><code>app/inversion.c</code>（新）</td><td>獨立的實驗韌體，三個 task 搶一個鎖</td></tr>
+<tr><td><a href="#s5">7.5</a></td><td class="new"><code>app/event_out_task.c</code>（改寫）</td><td>UART 改由一個 log task 送，別人放下就走</td></tr>
+<tr><td><a href="#s5">7.5</a></td><td class="new"><code>app/ring.c</code>（新）</td><td>環狀緩衝區，放事件的地方</td></tr>
+<tr><td>—</td><td><code>app/event_out_direct.c</code></td><td>裸機版的輸出，當場送完，行為和以前一樣</td></tr>
+</tbody>
+</table>
+
+<div class="cards">
+<div><h4>一句話總結</h4><p>保護共用的東西用 mutex。binary semaphore 拿來通知，不拿來當鎖。</p></div>
+<div><h4>這章的主角</h4><p><strong>mutex</strong>：知道「現在是誰拿著」的鎖。<br><strong>優先權繼承</strong>：有急的人在等，就暫時讓拿著鎖的人一樣急。</p></div>
+<div><h4>這一步不做什麼</h4><p>不看絕對的毫秒數，只看趨勢。QEMU 的時間不能代表板子，真的數字要等第 9 步。</p></div>
+</div>
+
+<p>圖上的顏色代表「誰在執行」。這一章的時間圖例外：綠色是正在執行，黃色是拿著鎖在執行，紅色虛線是在等。</p>
+<ul class="legend">
+<li style="--c:var(--app)">我們寫的程式</li>
+<li style="--c:var(--ker)">FreeRTOS 核心</li>
+<li style="--c:var(--hw)">硬體</li>
+<li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
+</ul>
+
+<h2 id="s1">7.1　同一個實驗，換一種鎖</h2>
+<p>三個 task，每 200 ms 重來一輪。low 和 high 共用一樣東西，要先拿到鎖才能用。mid 完全不用它，只是在算自己的事：</p>
+<table>
+<thead><tr><th>task</th><th>優先權</th><th>每一輪做什麼</th></tr></thead>
+<tbody>
+<tr><td><code>low</code></td><td>2</td><td>第 0 ms 拿鎖，用掉 10 ms 的 CPU，放開</td></tr>
+<tr><td><code>high</code></td><td>4（最急）</td><td>第 2 ms 要鎖，拿到之後用 1 ms，放開</td></tr>
+<tr><td><code>mid</code></td><td>3</td><td>第 4 ms 醒來，算 20 ms。另外測一次 4 倍，也就是 80 ms</td></tr>
+</tbody>
+</table>
+<h3>先跑一次</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>tests/sh/test_inversion.sh</pre></div>
+<div class="out"><p>實際輸出</p><pre>== semaphore_x1
+共 49 輪，中優先權先於高優先權完成 49 輪 <b class="mk">①</b>
+高優先權等鎖：最短 28／中位 28／最長 28 ms <b class="mk">②</b>
+低優先權放開鎖之前的優先權：2
+== semaphore_x4
+共 49 輪，中優先權先於高優先權完成 49 輪
+高優先權等鎖：最短 88／中位 88／最長 88 ms <b class="mk">③</b>
+低優先權放開鎖之前的優先權：2
+== mutex_x1
+共 49 輪，中優先權先於高優先權完成 0 輪 <b class="mk">④</b>
+高優先權等鎖：最短 8／中位 8／最長 8 ms
+低優先權放開鎖之前的優先權：4
+== mutex_x4
+共 49 輪，中優先權先於高優先權完成 0 輪
+高優先權等鎖：最短 8／中位 8／最長 8 ms <b class="mk">⑤</b>
+低優先權放開鎖之前的優先權：4
+mid 的工作變 4 倍時，high 最長的等待：semaphore 28 → 88 ms，mutex 8 → 8 ms <b class="mk">⑥</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 用 binary semaphore，49 輪裡<strong class="bad">每一輪</strong> mid 都比 high 先做完。</li>
+<li><b class="mk">②</b> high 等了 28 ms，雖然 low 只需要 10 ms。</li>
+<li><b class="mk">③</b> mid 的工作變 4 倍，high 就要等 88 ms。最急的 task 要等多久，竟然由不相干的人決定。</li>
+<li><b class="mk">④</b> 換成 mutex，一輪都沒有。</li>
+<li><b class="mk">⑤</b> 而且 mid 的工作變 4 倍，high 還是等 8 ms。</li>
+<li><b class="mk">⑥</b> 測試程式核對的就是這一行。</li>
+</ol>
+
+<h2 id="s2">7.2　把一輪放大來看</h2>
+<h3>先跑一次：semaphore 版的第一輪</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu -B build/lab -DEXTRA_DEFINES='SHARE_USE_MUTEX=0' &gt;/dev/null
+cmake --build build/lab --target inversion &gt;/dev/null
+SIM_FIRMWARE=build/lab/inversion.bin SIM_UNTIL_MS=1000 \
+    scripts/sim_test.sh build/lab/sim --inversion yes | tail -4
+sed -n 2,9p build/lab/sim/uart.log</pre></div>
+<div class="out"><p>實際輸出</p><pre>共 4 輪，中優先權先於高優先權完成 4 輪
+高優先權等鎖：最短 28／中位 28／最長 28 ms
+低優先權放開鎖之前的優先權：2
+結果：通過
+$1,201,STEP,low,WANT,2*76
+$2,201,STEP,low,HOLD,2*76
+$3,203,STEP,high,WANT,4*0A <b class="mk">①</b>
+$4,205,STEP,mid,RUN,3*27 <b class="mk">②</b>
+$5,225,STEP,mid,DONE,3*6D <b class="mk">③</b>
+$6,231,STEP,low,DONE,2*7E
+$7,231,STEP,high,HOLD,4*0C <b class="mk">④</b>
+$8,232,STEP,high,DONE,4*0F</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 第 203 ms，high 要鎖。鎖在 low 手上，它只好睡，CPU 還給 low。</li>
+<li><b class="mk">②</b> 第 205 ms，mid 醒來。它比 low 急，馬上插隊。<strong>low 停住了，手上還拿著鎖</strong>。</li>
+<li><b class="mk">③</b> mid 算了 20 ms 才做完。這段時間 high 只能乾等。</li>
+<li><b class="mk">④</b> low 做完剩下的 6 ms、放開鎖，high 才拿到。</li>
+</ol>
+<p>每一行最後的數字是當時的優先權。<code>$12,231,STEP,…</code> 這種格式在第 3 步介紹過，這裡的 <code>STEP</code> 是新的事件：<code>WANT</code> 開始等鎖、<code>HOLD</code> 拿到鎖、<code>RUN</code> 開始計算、<code>DONE</code> 做完。</p>
+<figure class="fig">
+<svg viewBox="0 0 900 330" role="img" aria-label="同一輪裡，semaphore 版的 mid 插在 low 前面，high 要等 28 毫秒；mutex 版的 low 暫時變急，high 只等 8 毫秒"><text class="s-sm" x="110" y="318" text-anchor="middle">0</text><line x1="110" y1="30" x2="110" y2="304" stroke="#2f353b" stroke-width="1"/><text class="s-sm" x="220" y="318" text-anchor="middle">5</text><line x1="220" y1="30" x2="220" y2="304" stroke="#2f353b" stroke-width="1"/><text class="s-sm" x="330" y="318" text-anchor="middle">10</text><line x1="330" y1="30" x2="330" y2="304" stroke="#2f353b" stroke-width="1"/><text class="s-sm" x="440" y="318" text-anchor="middle">15</text><line x1="440" y1="30" x2="440" y2="304" stroke="#2f353b" stroke-width="1"/><text class="s-sm" x="550" y="318" text-anchor="middle">20</text><line x1="550" y1="30" x2="550" y2="304" stroke="#2f353b" stroke-width="1"/><text class="s-sm" x="660" y="318" text-anchor="middle">25</text><line x1="660" y1="30" x2="660" y2="304" stroke="#2f353b" stroke-width="1"/><text class="s-sm" x="770" y="318" text-anchor="middle">30</text><line x1="770" y1="30" x2="770" y2="304" stroke="#2f353b" stroke-width="1"/><text class="s-sm" x="876" y="318" text-anchor="middle">35 ms</text><line x1="880" y1="30" x2="880" y2="304" stroke="#2f353b" stroke-width="1"/><text class="s-lbl" x="20" y="24">binary semaphore：high 等了 28 ms</text><text class="s-key" x="20" y="57">high 4</text><rect x="154" y="38" width="616" height="28" rx="3" fill="none" stroke="#ff8a80" stroke-dasharray="5 4"/><text class="s-sm" x="462" y="57" text-anchor="middle" style="fill:var(--bad)">等鎖 28 ms</text><rect x="770" y="38" width="22" height="28" rx="3" class="s-box s-hw"/><text class="s-key" x="20" y="93">mid 3</text><rect x="198" y="74" width="440" height="28" rx="3" class="s-box s-app"/><text class="s-sm" x="418" y="93" text-anchor="middle">計算 20 ms，完全沒用到鎖</text><text class="s-key" x="20" y="129">low 2</text><rect x="110" y="110" width="88" height="28" rx="3" class="s-box s-hw"/><text class="s-sm" x="154" y="129" text-anchor="middle">有鎖</text><rect x="638" y="110" width="132" height="28" rx="3" class="s-box s-hw"/><text class="s-sm" x="704" y="129" text-anchor="middle">做完剩下的</text><text class="s-lbl" x="20" y="180">mutex：high 只等 8 ms</text><text class="s-key" x="20" y="213">high 4</text><rect x="154" y="194" width="176" height="28" rx="3" fill="none" stroke="#ff8a80" stroke-dasharray="5 4"/><text class="s-sm" x="242" y="213" text-anchor="middle" style="fill:var(--bad)">等鎖 8 ms</text><rect x="330" y="194" width="22" height="28" rx="3" class="s-box s-hw"/><text class="s-key" x="20" y="249">mid 3</text><rect x="352" y="230" width="440" height="28" rx="3" class="s-box s-app"/><text class="s-sm" x="572" y="249" text-anchor="middle">計算 20 ms</text><text class="s-key" x="20" y="285">low 2</text><rect x="110" y="266" width="44" height="28" rx="3" class="s-box s-hw"/><rect x="154" y="266" width="176" height="28" rx="3" class="s-box s-hw"/><text class="s-sm" x="242" y="285" text-anchor="middle">暫時變成 4，沒人插隊</text></svg>
+<figcaption>圖 7.1　從 low 拿到鎖開始算的毫秒數，照上面的紀錄畫的。注意兩張圖裡 mid 做的事一模一樣，只是時間不同。</figcaption>
+</figure>
+<h3>自己調調看</h3>
+<p>下面用同樣的規則在瀏覽器裡重演一輪。拉動 mid 的工作量，看兩種鎖各讓 high 等多久：</p>
+<div class="box" id="inv">
+<div class="sim-ctl"><label>mid 要算幾 ms：<input type="range" min="0" max="80" value="20" step="5" id="inv-n"> <b id="inv-nv">20</b></label></div>
+<h4>binary semaphore</h4>
+<div class="tl-row"><span>high</span><div class="tl" data-k="0" data-t="high"></div></div>
+<div class="tl-row"><span>mid</span><div class="tl" data-k="0" data-t="mid"></div></div>
+<div class="tl-row"><span>low</span><div class="tl" data-k="0" data-t="low"></div></div>
+<h4>mutex</h4>
+<div class="tl-row"><span>high</span><div class="tl" data-k="1" data-t="high"></div></div>
+<div class="tl-row"><span>mid</span><div class="tl" data-k="1" data-t="mid"></div></div>
+<div class="tl-row"><span>low</span><div class="tl" data-k="1" data-t="low"></div></div>
+<p id="inv-msg" aria-live="polite">要開啟 JavaScript 才能操作。</p>
+</div>
+
+<h2 id="s3">7.3　程式只差一個地方</h2>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/inversion.c:86–93</b> 兩個版本的全部差別</p><pre><span class="ln" data-n="86"><i class="pre">#if</i> SHARE_USE_MUTEX</span><span class="ln hl" data-n="87">    s_share = xSemaphoreCreateMutex();</span><span class="ln" data-n="88">    configASSERT(s_share != NULL);</span><span class="ln" data-n="89"><i class="pre">#else</i></span><span class="ln hl" data-n="90">    s_share = xSemaphoreCreateBinary(); <i class="cmt">/* 剛建立時是「已經被拿走」，要先放一次 */</i></span><span class="ln" data-n="91">    configASSERT(s_share != NULL);</span><span class="ln hl" data-n="92">    (<i class="kw">void</i>)xSemaphoreGive(s_share);</span><span class="ln" data-n="93"><i class="pre">#endif</i></span></pre></figure>
+<p>拿鎖和放鎖的函式完全相同，三個 task 也共用同一段程式，只有傳進去的參數不同：</p>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/inversion.c:65–74</b> 每一輪</p><pre><span class="ln" data-n="65">        xTaskDelayUntil(&amp;woke, pdMS_TO_TICKS(PERIOD_MS));</span><span class="ln" data-n="66">        <i class="kw">if</i> (job-&gt;shares) {</span><span class="ln" data-n="67">            step(job, <i class="str">"WANT"</i>);</span><span class="ln hl" data-n="68">            (<i class="kw">void</i>)xSemaphoreTake(s_share, portMAX_DELAY);</span><span class="ln" data-n="69">        }</span><span class="ln" data-n="70">        step(job, job-&gt;shares ? <i class="str">"HOLD"</i> : <i class="str">"RUN"</i>);</span><span class="ln hl" data-n="71">        compute(job-&gt;busy_ms);</span><span class="ln" data-n="72">        step(job, <i class="str">"DONE"</i>); <i class="cmt">/* 放開之前就先記下來，放開的那一刻 high 會馬上插進來 */</i></span><span class="ln" data-n="73">        <i class="kw">if</i> (job-&gt;shares) {</span><span class="ln" data-n="74">            (<i class="kw">void</i>)xSemaphoreGive(s_share);</span></pre></figure>
+<table>
+<thead><tr><th></th><th>binary semaphore</th><th>mutex</th></tr></thead>
+<tbody>
+<tr><td>像什麼</td><td>門鈴：有人按過，或沒有</td><td>廁所的鑰匙：誰拿走，就由誰還</td></tr>
+<tr><td>誰可以「放」</td><td>任何人，中斷也可以</td><td>只有拿走的那個 task</td></tr>
+<tr><td>核心知不知道誰拿著</td><td>不知道，所以幫不上忙</td><td>知道，所以能調整優先權</td></tr>
+<tr><td>剛建立時</td><td>空的，要先放一次</td><td>可以直接拿</td></tr>
+<tr><td>適合</td><td>通知：「有事情發生了」</td><td>保護：「一次只能一個人用」</td></tr>
+</tbody>
+</table>
+
+<h2 id="s4">7.4　mutex 做了什麼</h2>
+<h3>先跑一次：mutex 版的第一輪</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu &gt;/dev/null &amp;&amp; cmake --build --preset qemu &gt;/dev/null
+SIM_FIRMWARE=build/qemu/inversion.bin SIM_UNTIL_MS=1000 \
+    scripts/sim_test.sh build/lab/sim2 --inversion no | tail -4
+sed -n 2,9p build/lab/sim2/uart.log</pre></div>
+<div class="out"><p>實際輸出</p><pre>共 4 輪，中優先權先於高優先權完成 0 輪
+高優先權等鎖：最短 8／中位 8／最長 8 ms
+低優先權放開鎖之前的優先權：4
+結果：通過
+$1,201,STEP,low,WANT,2*76
+$2,201,STEP,low,HOLD,2*76
+$3,203,STEP,high,WANT,4*0A <b class="mk">①</b>
+$4,211,STEP,low,DONE,4*78 <b class="mk">②</b>
+$5,211,STEP,high,HOLD,4*0C <b class="mk">③</b>
+$6,212,STEP,high,DONE,4*03
+$7,212,STEP,mid,RUN,3*22 <b class="mk">④</b>
+$8,232,STEP,mid,DONE,3*66</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> high 要鎖。核心看到鎖在 low 手上，而 high 比較急，就把 <strong>low 的優先權從 2 暫時調成 4</strong>。</li>
+<li><b class="mk">②</b> low 做完時，最後一個數字是 4，不是 2。這就是證據。這段期間 mid 早就醒了，但 3 比不過 4，插不進來。</li>
+<li><b class="mk">③</b> low 一放開鎖，優先權馬上變回 2，high 拿到鎖。</li>
+<li><b class="mk">④</b> 輪到 mid。它晚了 7 ms 開始，這是應該的，因為 high 比它急。</li>
+</ol>
+<div class="box">
+<h4>mutex 沒有讓等待消失</h4>
+<p>high 還是等了 8 ms，也就是 low 剩下要用的時間。mutex 去掉的是「不相干的人插進來」。要讓 high 等得更短，只能<strong>讓拿著鎖的時間變短</strong>：進去之前先算好，拿到鎖只做非做不可的事。</p>
+</div>
+
+<h2 id="s5">7.5　另一種做法：乾脆不要搶</h2>
+<p>我們自己也有一個大家都要用的東西：UART。板子送一行約 2 ms，從第 4 步開始，誰要送，誰就自己等，等的時候不准別人插進來。QEMU 送字不花時間，所以一直看不出問題。</p>
+<p>把模擬的 UART 調成和板子一樣慢（每個字 87 µs）再跑 60 秒，舊的做法就露餡了：LED 0 會晚 1 ms，心跳有 16 次的間隔超出 ±1 ms，其中一次是 503 ms。</p>
+<p>這裡不用鎖，而是<strong>把 UART 交給一個 task 專門負責</strong>。別人只要把整行字放進緩衝區就能走：</p>
+<figure class="fig">
+<svg viewBox="0 0 900 190" role="img" aria-label="各 task 把一行放進緩衝區就離開，低優先權的 log task 再一個字一個字送進 UART">
+<defs><marker id="u1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<rect x="20" y="20" width="170" height="36" rx="6" class="s-box s-app"/><text class="s-lbl" x="105" y="43" text-anchor="middle">LED（3）</text>
+<rect x="20" y="70" width="170" height="36" rx="6" class="s-box s-app"/><text class="s-lbl" x="105" y="93" text-anchor="middle">心跳、按鍵（2）</text>
+<rect x="20" y="120" width="170" height="36" rx="6" class="s-box s-app"/><text class="s-lbl" x="105" y="143" text-anchor="middle">阻塞、狀態（1）</text>
+<rect x="300" y="52" width="230" height="72" rx="6" class="s-box s-app"/><text class="s-lbl" x="415" y="82" text-anchor="middle">緩衝區 1,024 bytes</text><text class="s-sm" x="415" y="104" text-anchor="middle">一次放一整行，滿了就丟</text>
+<rect x="600" y="52" width="130" height="72" rx="6" class="s-box s-app"/><text class="s-lbl" x="665" y="82" text-anchor="middle">log task（1）</text><text class="s-sm" x="665" y="104" text-anchor="middle">慢慢送</text>
+<rect x="790" y="52" width="90" height="72" rx="6" class="s-box s-hw"/><text class="s-lbl" x="835" y="93" text-anchor="middle">UART</text>
+<path class="arr" d="M190,38 H245 V78 H296" marker-end="url(#u1)"/><path class="arr" d="M190,88 H296" marker-end="url(#u1)"/><path class="arr" d="M190,138 H245 V98 H296" marker-end="url(#u1)"/>
+<path class="arr" d="M530,88 H596" marker-end="url(#u1)"/><path class="arr" d="M730,88 H786" marker-end="url(#u1)"/>
+<text class="s-sm" x="243" y="176" text-anchor="middle">放下就走</text><text class="s-sm" x="760" y="150" text-anchor="middle">約 2 ms 一行</text>
+</svg>
+<figcaption>圖 7.2　括號裡是優先權。時間在放進緩衝區之前就寫好了，所以晚一點送出，不影響紀錄的準確。</figcaption>
+</figure>
+<h3>先跑一次：UART 和板子一樣慢的時候</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>tests/sh/test_uart_blocking.sh</pre></div>
+<div class="out"><p>實際輸出</p><pre>LED 0 應切換 300 次，紀錄 300 次，暫存器寫入 300 次，最多晚 0 ms <b class="mk">①</b>
+LED 1 應切換 85 次，紀錄 85 次，暫存器寫入 85 次，最多晚 0 ms
+心跳 121 筆，間隔最小 500／中位 500／最大 500 ms <b class="mk">②</b>
+  log      剩  740 bytes，CPU 2.3～3.2% <b class="mk">③</b>
+緩衝區只有 128 bytes 時：12 處跳號，沒有半行，LED 照常切換 <b class="mk">④</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> LED 不再被 UART 拖到。</li>
+<li><b class="mk">②</b> 心跳的間隔全部剛好 500 ms。</li>
+<li><b class="mk">③</b> 等 UART 的時間沒有消失，只是搬到 log task 身上，用掉 2～3% 的 CPU。它的優先權很低，誰都可以插隊。</li>
+<li><b class="mk">④</b> 對照組：緩衝區故意設得太小。放不下的整行丟掉，序號會跳號，電腦端一定看得到。</li>
+</ol>
+<h3>放的人</h3>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/event_out_task.c:41–52</b> 放下就走，滿了也不等</p><pre><span class="ln" data-n="41"><i class="kw">void</i> event_write(<i class="kw">const</i> <i class="kw">char</i> *line, <i class="type">size_t</i> len)</span><span class="ln" data-n="42">{</span><span class="ln" data-n="43">    <i class="kw">if</i> (s_halted) {</span><span class="ln" data-n="44">        board_uart_write(line, len);</span><span class="ln" data-n="45">        <i class="kw">return</i>;</span><span class="ln" data-n="46">    }</span><span class="ln" data-n="47">    <i class="cmt">/* 滿了就整行丟掉，不等。等的話，急的 task 又會被 UART 拖住 */</i></span><span class="ln hl" data-n="48">    (<i class="kw">void</i>)ring_put(&amp;s_ring, line, len);</span><span class="ln" data-n="49">    <i class="kw">if</i> (s_wake != NULL) { <i class="cmt">/* BOOT 比 log task 早，它啟動時會自己先看一次 */</i></span><span class="ln hl" data-n="50">        (<i class="kw">void</i>)xSemaphoreGive(s_wake); <i class="cmt">/* 已經通知過、還沒處理也沒關係 */</i></span><span class="ln" data-n="51">    }</span><span class="ln" data-n="52">}</span></pre></figure>
+<p>注意最後一行：<strong>這裡的 semaphore 是門鈴，不是鎖</strong>。它只說「有新的東西了」，這正是 binary semaphore 適合的用法。</p>
+<h3>送的人</h3>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/event_out_task.c:65–81</b> 沒事就睡，有事才送</p><pre><span class="ln" data-n="65"><i class="kw">static</i> <i class="kw">void</i> log_task(<i class="kw">void</i> *arg)</span><span class="ln" data-n="66">{</span><span class="ln" data-n="67">    (<i class="kw">void</i>)arg;</span><span class="ln" data-n="68">    <i class="kw">for</i> (;;) {</span><span class="ln" data-n="69">        <i class="kw">while</i> (ring_used(&amp;s_ring) &gt; <i class="num">0u</i>) {</span><span class="ln hl" data-n="70">            <i class="kw">if</i> (!board_uart_ready()) {</span><span class="ln" data-n="71">                continue; <i class="cmt">/* 上一個字還沒送完。別人要用 CPU 時，隨時可以從這裡插進來 */</i></span><span class="ln" data-n="72">            }</span><span class="ln" data-n="73">            <i class="cmt">/* 「拿走」和「送出」要一起做完，否則剛好在中間出事停機，那個字就會不見。</i></span><span class="ln" data-n="74"><i class="cmt">             * 用 __disable_irq() 是因為優先權 0～4 的中斷也可能出事，核心的 critical section 擋不住 */</i></span><span class="ln" data-n="75">            __disable_irq();</span><span class="ln hl" data-n="76">            board_uart_put(ring_pop(&amp;s_ring));</span><span class="ln" data-n="77">            __enable_irq();</span><span class="ln" data-n="78">        }</span><span class="ln hl" data-n="79">        (<i class="kw">void</i>)xSemaphoreTake(s_wake, portMAX_DELAY);</span><span class="ln" data-n="80">    }</span><span class="ln" data-n="81">}</span></pre></figure>
+
+<h2 id="s6">7.6　怎麼重現這一章</h2>
+<p>這一章停在第 7 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout step-7
+scripts/setup.sh
+scripts/test_all.sh</pre></div>
+<p>最後一行是 <code>test_all: 全部通過（只在電腦上，沒有碰到板子）</code> 就對了。看完用 <code>git checkout main</code> 切回來。</p>
+<table>
+<thead><tr><th>你看到的不一樣</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>自己改了參數，反轉卻不見了</td><td>high 要在 low 拿著鎖的時候來要鎖，mid 也要在那段時間醒來。沒有撞在一起，判定會說「什麼都沒測到」</td></tr>
+<tr><td>7.4 節跑出來是反轉的</td><td>編譯時多給了 <code>SHARE_USE_MUTEX=0</code>。預設的 <code>build/qemu</code> 是 mutex 版</td></tr>
+</tbody>
+</table>
+
+<h2 id="s7">7.7　常見錯誤</h2>
+<div class="errs">
+<div><h4>用 binary semaphore 當鎖</h4><p><strong>後果</strong>：平常都正常，等到有一個中間優先權的 task 剛好在忙，最急的 task 就卡住。</p><p><strong>做法</strong>：保護共用的東西，一律用 <code>xSemaphoreCreateMutex()</code>。</p></div>
+<div><h4>在中斷裡拿 mutex</h4><p><strong>原因</strong>：mutex 記的是「哪個 task 拿著」，中斷不是 task，也不能等。</p><p><strong>做法</strong>：中斷只負責通知，用 semaphore 或 queue 把工作交給 task。</p></div>
+<div><h4>忘了先放一次</h4><p><strong>原因</strong>：<code>xSemaphoreCreateBinary()</code> 建立時是空的，第一個來拿的會永遠等下去。mutex 沒有這個問題。</p></div>
+<div><h4>拿著鎖去等別的事</h4><p><strong>後果</strong>：等多久，別人就跟著等多久，mutex 也救不了。</p><p><strong>做法</strong>：拿到鎖只做非做不可的事，馬上放開。</p></div>
+<div><h4>xTaskDelayUntil() 的起點填了未來的時間</h4><p><strong>後果</strong>：核心以為計數歸零過，每次都不等，task 一直空轉。我們寫這個實驗時就踩到了。</p><p><strong>做法</strong>：起點只能是過去或現在。要錯開，就先等一次再進迴圈。</p></div>
+<div><h4>緩衝區滿了就等</h4><p><strong>後果</strong>：急的 task 又被 UART 拖住，等於沒改。</p><p><strong>做法</strong>：丟掉，但一定要讓人看得出來少了一筆。</p></div>
+</div>
+
+<h2 id="s8">7.8　小結與自我測驗</h2>
+<p>共用的東西有兩種處理方式：用 mutex 輪流用，或交給一個 task 專門管。前者簡單，後者讓別人完全不用等。</p>
+<p>下一步（Step 8）回頭看按鍵的 queue：如果只是要「叫醒某個 task」，有沒有更省的方法？省掉的代價又是什麼？</p>
+<details><summary>把 mid 的優先權改成 1，比 low 還低，還會反轉嗎？</summary><p>不會。mid 插不了 low 的隊。反轉需要三個角色：拿著鎖的人、在等鎖的人，和優先權剛好夾在中間的人。</p></details>
+<details><summary>high 等 8 ms，不是 10 ms，為什麼？</summary><p>high 在第 2 ms 才來要鎖，那時 low 已經用掉 2 ms，剩 8 ms。</p></details>
+<details><summary>反轉的時候，核心有沒有違反「最急的先跑」？</summary><p>沒有。high 在等鎖，所以不是「可以跑」的 task。可以跑的只有 mid 和 low，選 mid 是對的。問題出在核心不知道 low 正在幫 high 的忙。</p></details>
+<details><summary>log task 的優先權這麼低，會不會永遠輪不到？</summary><p>如果 CPU 一直有更急的事要做，就會。那時緩衝區會滿，序號開始跳號。這也是狀態回報裡 IDLE 的使用率值得看的原因：還有空檔，它就輪得到。</p></details>
+
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step06.html">← 第 6 步</a><span class="off next">下一章還沒寫 →</span></nav>
+</div>
+<script>
+/* 照 app/inversion.c 的時間重演一輪，每 1 ms 選一次最急、又可以跑的 task */
+(() => {
+  const $ = id => document.getElementById(id), SPAN = 100;
+  function round(mutex, mid) {
+    const left = { low: 10, mid, high: 1 }, base = { low: 2, mid: 3, high: 4 }, start = { low: 0, high: 2, mid: 4 };
+    const seg = { low: [], mid: [], high: [] };
+    let owner = null, wait = 0;
+    for (let t = 0; left.low + left.mid + left.high > 0; t++) {
+      const ready = ['low', 'mid', 'high'].filter(n => t >= start[n] && left[n] > 0);
+      const blocked = n => n !== 'mid' && owner && owner !== n;
+      const prio = n => mutex && n === owner && ready.includes('high') ? base.high : base[n];
+      const run = ready.filter(n => !blocked(n)).sort((a, b) => prio(b) - prio(a))[0];
+      if (ready.includes('high') && blocked('high')) { wait++; seg.high.push([t, 'wait']); }
+      if (!run) continue;
+      if (run !== 'mid') owner = run;
+      seg[run].push([t, run === 'mid' ? '' : 'lock']);
+      if (--left[run] === 0 && run === owner) owner = null;
+    }
+    return { seg, wait };
+  }
+  function draw() {
+    const mid = Number($('inv-n').value), r = [round(false, mid), round(true, mid)];
+    document.querySelectorAll('#inv .tl').forEach(row => {
+      const runs = [];
+      for (const [t, c] of r[row.dataset.k].seg[row.dataset.t]) {
+        const last = runs[runs.length - 1];
+        if (last && last.c === c && last.to === t) last.to++; else runs.push({ c, from: t, to: t + 1 });
+      }
+      row.replaceChildren(...runs.map(s => {
+        const el = document.createElement('i');
+        el.className = s.c;
+        el.style.left = `${100 * s.from / SPAN}%`;
+        el.style.width = `${100 * (s.to - s.from) / SPAN}%`;
+        return el;
+      }));
+    });
+    $('inv-nv').textContent = mid;
+    $('inv-msg').textContent = `high 等鎖：semaphore ${r[0].wait} ms，mutex ${r[1].wait} ms。`;
+  }
+  $('inv-n').addEventListener('input', draw);
+  draw();
+})();
+</script>
+</body>
+</html>
