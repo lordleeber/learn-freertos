@@ -383,10 +383,10 @@ notification 的 SRAM 合計少 88 bytes：heap 少 96（queue 的物件、8 個
 
 | 韌體大小 | flash | SRAM |
 |---|---|---|
-| `qemu` 的 `rtos` | 19,172 bytes | 20,556 bytes |
-| `blackpill` 的 `rtos`（只編譯，沒有執行） | 19,108 bytes | 20,556 bytes |
+| `qemu` 的 `rtos` | 19,204 bytes | 20,556 bytes |
+| `blackpill` 的 `rtos`（只編譯，沒有執行） | 19,140 bytes | 20,556 bytes |
 
-flash 比 Step 8 多 4,152 bytes。heap 最少剩過 4,840 bytes，少 1,328，是 command task 與 stream buffer。command task 滿載時 stack 最少剩 472 bytes。
+flash 比 Step 8 多 4,184 bytes。heap 最少剩過 4,840 bytes，少 1,328，是 command task 與 stream buffer。command task 滿載時 stack 最少剩 472 bytes。
 
 沒有人送命令時，60 秒與按 100 次的事件（不含狀態回報）和 Step 8 完全相同；`superloop` 的 UART 輸出逐字相同。
 
