@@ -2,6 +2,7 @@
 # ESP32-C3 的韌體在樂鑫的 QEMU 上：
 #   驗收     scripts/esp32c3_test.sh 的三項都要通過
 #   repeat   同一個韌體再跑一次 60 秒，UART 要逐字相同
+#   stm32    STM32 的韌體也跑 60 秒：兩顆晶片送出的事件，時間與內容都要相同
 #   assert、stack、hog  故意出事：ESP-IDF 會停住並印出原因，判定一定要不通過
 #   nodog    對照組，同 hog 但關掉看門狗：沒有人發現
 # 沒有安裝 ESP-IDF 的話回傳 77，CTest 會記成略過。
@@ -27,8 +28,16 @@ repeat() {
         "$ROOT/scripts/sim_test.sh" "$WORK/repeat.sim" --esp-idf >"$WORK/repeat.out" 2>&1 || true
 }
 
+stm32() {
+    SIM_BOARD=qemu SIM_FIRMWARE=$ROOT/build/qemu/rtos.bin SIM_UNTIL_MS=60050 \
+        "$ROOT/scripts/sim_test.sh" "$WORK/stm32.sim" --beat-ms 500 >"$WORK/stm32.out" 2>&1 || true
+}
+# 只留事件的時間與內容。拿掉序號與檢查碼；BOOT 是板子名稱，STAT 與 TASK 是記憶體和微秒，本來就不同
+events() { sed -nE '/^\$[0-9]+,([0-9]{1,4}|[0-5][0-9]{4}),/{/,(BOOT|STAT|TASK),/d; s/^\$[0-9]+,(.*)\*..$/\1/p}' "$1"; }
+
 accept &
 repeat &
+stm32 &
 trouble assert a 0 &
 trouble stack s 0 &
 trouble hog h 1 &
@@ -41,6 +50,13 @@ cat "$WORK/accept.out"
 n=$(wc -l <"$WORK/accept/task/uart.log")
 same_uart "$WORK/accept/task/uart.log" <(head -n "$n" "$WORK/repeat.sim/uart.log")
 echo "再跑一次：$n 行逐字相同"
+
+events "$WORK/stm32.sim/uart.log" >"$WORK/stm32.events"
+events "$WORK/accept/task/uart.log" >"$WORK/c3.events"
+(($(wc -l <"$WORK/stm32.events") > 800)) || fail "STM32 的事件太少"
+diff "$WORK/stm32.events" "$WORK/c3.events" | head -n 20 || true
+cmp "$WORK/stm32.events" "$WORK/c3.events" || fail "兩顆晶片的事件不同"
+echo "和 STM32 比：60 秒內 $(wc -l <"$WORK/c3.events") 筆事件，時間與內容都相同"
 
 says assert 1 'assert failed: culprit_task trouble\.c'
 says stack 1 'CPU halted\.' # QEMU 沒有模擬 ESP32-C3 的 stack 護欄，所以這裡只要求它有停住

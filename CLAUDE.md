@@ -12,6 +12,9 @@ scripts/rtos_test.sh   # 只跑 FreeRTOS 韌體，紀錄在 build/sim-rtos/
 scripts/baseline_test.sh  # 三份基線（裸機、FreeRTOS、按鍵）同時跑
 scripts/button_test.sh # 從模擬器外部按 100 次（含抖動），紀錄在 build/sim-btn/
 scripts/command_test.sh # 送 1,000 條命令，逐筆核對回應，紀錄在 build/sim-cmd/
+scripts/setup_esp32c3.sh # ESP-IDF 與樂鑫的 QEMU（約 3.9 GB）。連不到 PyPI 的環境加 --github
+scripts/esp32c3_build.sh # 編 ESP32-C3 的三個韌體到 build/esp32c3/
+scripts/esp32c3_test.sh  # ESP32-C3 的三項驗收，紀錄在 build/sim-esp32c3/
 scripts/build_book.py  # 改了 docs/_src/ 之後重建教學頁；--check 只核對
 ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 ```
@@ -21,7 +24,7 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 ## 慣例
 
 - 文件、註解、commit 訊息用繁體中文（台灣）；識別字用英文。
-- 板子差異只放在 `board/qemu/port.c` 與 `board/blackpill/port.c`，其他檔案不准用 `#ifdef` 分辨板子。
+- 板子差異只放在 `board/qemu/port.c` 與 `board/blackpill/port.c`，ESP32-C3 的在 `board/esp32c3/`，其他檔案不准用 `#ifdef` 分辨板子。
 - `superloop` 是裸機對照組，只修到編得過，不加功能；新功能加在 `rtos`。
 - `config/FreeRTOSConfig.h` 是唯一的核心設定。負向測試用 `RTOS_CONFIG_DIR` 換掉它，不在裡面加測試用的開關。
 - stack 大小一律寫 `STACK_BYTES(byte 數)`，`tests/py/test_stack_units.py` 會檢查。
@@ -36,6 +39,8 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - task 的優先權集中在 `app/app_tasks.h`；對照組的開關集中在 `app/experiment.h`，預設值就是主程式，測試用 `EXTRA_DEFINES` 改。要比較的兩組之間只能差一個；兩組共同的壓力條件（例如把 queue 縮小、把處理的人擋住）可以有好幾個。
 - 出事一律走 `app/fault.c`，直接輪詢 UART，不能用 queue、不能等鎖。`app/fault_trigger.c` 只給測試用。
 - 一個函式的區域變數不能超過 128 bytes（`board/stack_guard.h` 的護欄大小），編譯時會擋。大的陣列用 `static`。
+- `app/` 同時給 STM32 與 ESP32-C3 用，不能直接引用 `stm32f4xx.h`（`fault.c`、`fault_trigger.c` 除外，前者只編進 STM32，後者平常不編那一段）。ESP-IDF 寫法不同的地方改在 `board/esp32c3/compat/`，差異表在 `docs/esp32c3.md`（D18）。
+- 在 `rtos` 加新的 `app/*.c` 時，`cmake/firmware.cmake` 與 `esp32c3/main/CMakeLists.txt` 都要加；改核心設定時，也要看 `esp32c3/sdkconfig.defaults`。
 - 改 UART 格式時，先改 `docs/protocol.md` 和測試，再改 `app/proto.c` 與 `scripts/check_log.py`。
 - 測試先寫，而且要看它紅過一次。
 - `docs/baseline.md` 只能往後加，不改舊數字。
@@ -66,3 +71,4 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - UART 收字不花時間，也不會漏：上一個字還沒拿走，下一個就在外面等。所以硬體溢位（ORE）在這裡測不到。
 - 核心有沒有真的在切換 task，看 `-d int`：例外 11 是 SVC、14 是 PendSV、15 是 SysTick。
 - 監控介面的 `xp /1wx 位址` 讀得到 SysTick、NVIC 這些 CPU 內部暫存器，不必改韌體。
+- ESP32-C3：設 `SIM_BOARD=esp32c3` 用同一支 `sim_test.sh`，判定要加 `--esp-idf`。它沒有模擬 GPIO、stack 護欄與切換 CPU 頻率，看門狗預設關掉（`SIM_WATCHDOG=1` 打開）。

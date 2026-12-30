@@ -1,0 +1,22 @@
+結果：不通過
+$1,0,RSP,0,OK,fault,0*3E
+$2,500,BEAT,0*09
+$3,1000,BEAT,1*3D
+$4,1500,BEAT,2*3C
+$5,2000,BEAT,3*3A
+$6,2500,BEAT,4*3B
+$7,3000,BEAT,5*3F
+$8,3500,BEAT,6*36
+$9,4000,BEAT,7*34
+$10,4500,BEAT,8*06
+$11,5000,BEAT,9*02
+E (10042) task_wdt: Task watchdog got triggered. The following tasks/users did not reset the watchdog in time:
+E (10042) task_wdt:  - IDLE (CPU 0)
+E (10042) task_wdt: Tasks currently running:
+E (10042) task_wdt: CPU 0: culprit
+E (10042) task_wdt: Aborting.
+E (10042) task_wdt: Print CPU 0 (current core) registers
+Core  0 register dump:
+Stack memory:
+ELF file SHA256: 216446178
+CPU halted.

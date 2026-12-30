@@ -1,0 +1,217 @@
+<!-- rev: WORK -->
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>第 15a 步：同一套程式，換一顆 CPU</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+TC:wght@400;500;700&amp;display=swap">
+<style>
+@@CSS@@
+.sim-ctl { display: flex; flex-wrap: wrap; gap: .6rem 2rem; margin-bottom: .8rem; }
+.bar { height: 1rem; border-radius: 4px; background: var(--app); min-width: 2px; }
+.bar.bad { background: var(--bad); }
+</style>
+</head>
+<body>
+<div class="page">
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step10a.html">← 第 10a 步</a><span class="off next">下一章還沒寫 →</span></nav>
+
+<span class="badge">Step 15a</span>
+<h1>同一套程式，換一顆 CPU</h1>
+<p class="lead">到第 10a 步為止都是 STM32。這一步把同一套程式搬到 ESP32-C3：不同的公司、不同的指令集（RISC-V），連 FreeRTOS 都是廠商改過的版本。搬完之後，你會看清楚<strong>哪些是 FreeRTOS，哪些是廠商加的</strong>。</p>
+
+<table>
+<thead><tr><th>小節</th><th>檔案</th><th>做什麼</th></tr></thead>
+<tbody>
+<tr><td><a href="#s2">15.2</a></td><td class="new"><code>board/esp32c3/app_main.c</code>（新）</td><td>ESP-IDF 的進入點，再呼叫原本的 <code>main()</code></td></tr>
+<tr><td><a href="#s3">15.3</a></td><td class="new"><code>board/esp32c3/compat/</code>（新）</td><td>兩邊寫法不同的地方，集中在這裡轉接</td></tr>
+<tr><td><a href="#s4">15.4</a></td><td class="new"><code>board/esp32c3/board.c</code>（新）</td><td>UART 與時間。按鍵和 LED 先留空</td></tr>
+<tr><td>—</td><td class="new"><code>esp32c3/sdkconfig.defaults</code>（新）</td><td>核心的設定，相當於 STM32 那邊的 <code>FreeRTOSConfig.h</code></td></tr>
+<tr><td>—</td><td><code>app/event_out_task.c</code></td><td>「關掉所有中斷」改由硬體層提供。整個 <code>app/</code> 只動了這一處</td></tr>
+</tbody>
+</table>
+
+<div class="cards">
+<div><h4>一句話總結</h4><p>應用程式不動，只換底下那一層；差異全部集中在一個目錄裡。</p></div>
+<div><h4>這章的主角</h4><p><strong>ESP-IDF</strong>：樂鑫給 ESP32 系列的開發工具包，裡面有它自己改過的 FreeRTOS、編譯流程和一大堆現成的功能。</p></div>
+<div><h4>這一步不做什麼</h4><p>按鍵和 LED。樂鑫的 QEMU 沒有一般的腳位，所以要等第 15b 步拿真的板子來做。</p></div>
+</div>
+
+<p>圖上的顏色代表「誰在執行」：</p>
+<ul class="legend">
+<li style="--c:var(--app)">我們寫的程式</li>
+<li style="--c:var(--ker)">FreeRTOS 核心與 ESP-IDF</li>
+<li style="--c:var(--hw)">硬體</li>
+<li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
+</ul>
+
+<h2 id="s1">15.1　搬過去之後，還是同一個程式嗎</h2>
+<h3>先跑一次</h3>
+<p>第一次要先安裝，做法在 <a href="#s6">15.6 節</a>。裝好之後：</p>
+@@CMD accept@@
+@@OUT accept | 5 10 15@@
+<ol class="notes">
+<li><b class="mk">①</b> 每個 task 都準時：60 秒裡 LED 0 切換 300 次，一次都沒有晚。</li>
+<li><b class="mk">②</b> queue 一筆都沒有弄丟。</li>
+<li><b class="mk">③</b> UART 收 1,000 條命令，回應 1,000 個，內容逐筆核對過。</li>
+</ol>
+<p>判定用的是同一支 <code>check_log.py</code>，規定也一樣。還可以問得更嚴格：兩顆晶片送出來的事件，是不是連時間都一樣？</p>
+@@CMD same@@
+@@OUT same | 2@@
+<ol class="notes">
+<li><b class="mk">①</b> 865 筆事件，每一筆的毫秒數與內容都相同。</li>
+</ol>
+<p>這代表搬家的過程沒有改變程式的邏輯。它<strong>不代表</strong>兩顆晶片一樣快：模擬器裡的時間，是每個指令固定算幾奈秒換來的。</p>
+<figure class="fig">
+<svg viewBox="0 0 900 330" role="img" aria-label="兩顆晶片共用 app 目錄，底下的硬體層、核心與晶片各自一份"><defs><marker id="k1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs><text class="s-lbl" x="14" y="50">一份</text><text class="s-lbl" x="14" y="140">各寫一份</text><text class="s-lbl" x="14" y="215">現成的核心</text><text class="s-lbl" x="14" y="290">模擬器</text><rect x="120" y="20" width="766" height="56" rx="6" class="s-box s-app"/><text class="s-lbl" x="503.0" y="45.0" text-anchor="middle">app/</text><text class="s-sm" x="503.0" y="64.0" text-anchor="middle">main()、每個 task、queue、命令解析：一行都不分晶片</text><rect x="120" y="108" width="373" height="56" rx="6" class="s-box s-app"/><text class="s-lbl" x="306.5" y="133.0" text-anchor="middle">board/common、board/qemu</text><text class="s-sm" x="306.5" y="152.0" text-anchor="middle">暫存器直接寫</text><a href="#s3"><rect x="513" y="108" width="373" height="56" rx="6" class="s-box s-app"/><text class="s-lbl" x="699.5" y="133.0" text-anchor="middle">board/esp32c3</text><text class="s-sm" x="699.5" y="152.0" text-anchor="middle">ESP-IDF 最底層的函式，加上轉接寫法的 compat/</text></a><rect x="120" y="183" width="373" height="56" rx="6" class="s-box s-ker"/><text class="s-lbl" x="306.5" y="208.0" text-anchor="middle">上游 FreeRTOS V11.3.4</text><text class="s-sm" x="306.5" y="227.0" text-anchor="middle">我們設定、我們啟動</text><a href="#s2"><rect x="513" y="183" width="373" height="56" rx="6" class="s-box s-ker"/><text class="s-lbl" x="699.5" y="208.0" text-anchor="middle">ESP-IDF 內建，V10.5.1 的改版</text><text class="s-sm" x="699.5" y="227.0" text-anchor="middle">它自己先啟動</text></a><rect x="120" y="258" width="373" height="56" rx="6" class="s-box s-pc"/><text class="s-lbl" x="306.5" y="283.0" text-anchor="middle">QEMU，STM32F405</text><text class="s-sm" x="306.5" y="302.0" text-anchor="middle">ARM Cortex-M4</text><rect x="513" y="258" width="373" height="56" rx="6" class="s-box s-pc"/><text class="s-lbl" x="699.5" y="283.0" text-anchor="middle">樂鑫的 QEMU，ESP32-C3</text><text class="s-sm" x="699.5" y="302.0" text-anchor="middle">RISC-V</text></svg>
+<figcaption>圖 15.1　上面一層共用，下面三層各自一份。這一步新寫的只有右邊的硬體層。</figcaption>
+</figure>
+<p>能這樣做，是因為從第 1 步起，<code>app/</code> 就只呼叫 <code>board.h</code> 裡的函式，不直接碰暫存器。當時看起來多此一舉，現在才收到回報。</p>
+
+<h2 id="s2">15.2　排程器比我們先開始</h2>
+<h3>先跑一次</h3>
+<p>看剛才那次執行的最前面幾行：</p>
+@@CMD boot@@
+@@OUT boot | 1 9 10 11@@
+<ol class="notes">
+<li><b class="mk">①</b> 這一段是晶片出廠時就燒在裡面的程式印的，關不掉。</li>
+<li><b class="mk">②</b> 它把第二段程式（bootloader）搬進 SRAM，再跳過去。bootloader 接著找到我們的韌體。</li>
+<li><b class="mk">③</b> 我們的第一筆事件。判定從這裡才開始看，前面的文字略過；<strong>之後</strong>再出現這種文字就算錯。</li>
+<li><b class="mk">④</b> LED 的第一次切換一樣在 200 ms。</li>
+</ol>
+<p>在 ② 和 ③ 之間，ESP-IDF 還做了一件和 STM32 很不一樣的事：它<strong>先啟動排程器</strong>，再用一個叫 <code>main</code> 的 task 呼叫我們的 <code>app_main()</code>。</p>
+<figure class="fig">
+<svg viewBox="0 0 900 300" role="img" aria-label="STM32 由 main 最後啟動排程器；ESP-IDF 先啟動排程器，才呼叫我們的程式"><defs><marker id="k2" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs><text class="s-lbl" x="14" y="30">STM32</text><rect x="14" y="44" width="190" height="56" rx="6" class="s-box s-app"/><text class="s-lbl" x="109.0" y="69.0" text-anchor="middle">main()</text><text class="s-sm" x="109.0" y="88.0" text-anchor="middle">硬體初始化</text><rect x="238" y="44" width="250" height="56" rx="6" class="s-box s-app"/><text class="s-lbl" x="363.0" y="69.0" text-anchor="middle">建立所有 task</text><text class="s-sm" x="363.0" y="88.0" text-anchor="middle">都還不會跑</text><rect x="522" y="44" width="170" height="56" rx="6" class="s-box s-ker"/><text class="s-lbl" x="607.0" y="77.0" text-anchor="middle">啟動排程器</text><rect x="726" y="44" width="160" height="56" rx="6" class="s-box s-app"/><text class="s-lbl" x="806.0" y="77.0" text-anchor="middle">task 開始跑</text><path class="arr" d="M206,72 L234,72" marker-end="url(#k2)"/><path class="arr" d="M490,72 L518,72" marker-end="url(#k2)"/><path class="arr" d="M694,72 L722,72" marker-end="url(#k2)"/><text class="s-lbl" x="14" y="146">ESP-IDF</text><rect x="14" y="160" width="150" height="56" rx="6" class="s-box s-ker"/><text class="s-lbl" x="89.0" y="193.0" text-anchor="middle">啟動排程器</text><rect x="192" y="160" width="170" height="56" rx="6" class="s-box s-ker"/><text class="s-lbl" x="277.0" y="185.0" text-anchor="middle">名叫 main 的 task</text><text class="s-sm" x="277.0" y="204.0" text-anchor="middle">呼叫 app_main()</text><rect x="390" y="160" width="130" height="56" rx="6" class="s-box s-app"/><text class="s-lbl" x="455.0" y="193.0" text-anchor="middle">調到最急</text><rect x="548" y="160" width="176" height="56" rx="6" class="s-box s-app"/><text class="s-lbl" x="636.0" y="185.0" text-anchor="middle">同一個 main()</text><text class="s-sm" x="636.0" y="204.0" text-anchor="middle">建立所有 task</text><rect x="752" y="160" width="134" height="56" rx="6" class="s-box s-app"/><text class="s-lbl" x="819.0" y="185.0" text-anchor="middle">自己消失</text><text class="s-sm" x="819.0" y="204.0" text-anchor="middle">別人才開始跑</text><path class="arr" d="M166,188 L188,188" marker-end="url(#k2)"/><path class="arr" d="M364,188 L386,188" marker-end="url(#k2)"/><path class="arr" d="M522,188 L544,188" marker-end="url(#k2)"/><path class="arr" d="M726,188 L748,188" marker-end="url(#k2)"/><text class="s-sm" x="390" y="246" style="fill:var(--bad)">少了「調到最急」：先建立的 task 會馬上搶走 CPU，</text><text class="s-sm" x="390" y="266" style="fill:var(--bad)">後面的 queue 與 task 都還不存在</text></svg>
+<figcaption>圖 15.2　兩邊的開機順序。在 STM32，排程器是最後一步；在 ESP-IDF，它是第一步。</figcaption>
+</figure>
+<p>差別在「建立 task」的那一刻。STM32 那時排程器還沒啟動，建立幾個都不會跑。ESP-IDF 這邊，新的 task 只要比較急，<strong>馬上就會搶走 CPU</strong>，而它要用的 queue 可能還沒建立。</p>
+<p>解法是讓自己變成最急的：</p>
+@@CODE board/esp32c3/app_main.c | void app_main(void) | } | 先調到最急，再執行和 STM32 同一個 main() | vTaskPrioritySet@@
+@@CODE board/esp32c3/app_main.c | void app_main_tasks_ready(void) | } | main() 最後那一句 vTaskStartScheduler()，在這裡會變成呼叫它 | vTaskDelete@@
+<p>為什麼不用 <code>vTaskSuspendAll()</code>（第 4 步用來保護 UART 的那個「暫停換 task」）？看起來更像「排程器還沒啟動」。可是暫停的期間<strong>不准等待任何東西</strong>，而 ESP-IDF 設定 UART 的函式裡面會去拿 mutex，核心會當場停在 assert。呼叫別人的函式時，你不會知道它裡面有沒有等待。</p>
+
+<h2 id="s3">15.3　名字一樣，意思不一樣</h2>
+<p>最危險的不是編不過的差異，而是<strong>編得過、但意思變了</strong>的。這幾個都是：</p>
+<table>
+<thead><tr><th>項目</th><th>STM32（上游）</th><th>ESP-IDF</th><th>沒注意會怎樣</th></tr></thead>
+<tbody>
+<tr><td>stack 大小的單位</td><td>word，4 bytes</td><td class="bad">byte</td><td>同一個數字，stack 只剩四分之一</td></tr>
+<tr><td>tick 多久一次</td><td>我們設 1 ms</td><td class="bad">預設 10 ms</td><td><code>vTaskDelay(1)</code> 從 1 ms 變成 10 ms</td></tr>
+<tr><td>中斷優先權</td><td>0 最急</td><td class="bad">越大越急</td><td>最急的變成最不急</td></tr>
+<tr><td>出事之後</td><td>停住</td><td class="bad">預設重新開機</td><td>LED 還在閃，看起來沒事</td></tr>
+</tbody>
+</table>
+<h3>自己調調看：同一個數字，兩邊拿到多少 stack</h3>
+<div class="box" id="stk">
+<div class="sim-ctl"><label>xTaskCreate() 的 stack 參數填：<input type="range" min="64" max="1024" step="16" value="256" id="stk-n"> <b id="stk-nv">256</b></label></div>
+<table><thead><tr><th>晶片</th><th>拿到</th><th style="width:45%"></th><th>夠不夠</th></tr></thead><tbody id="stk-r"></tbody></table>
+<p id="stk-msg" aria-live="polite">要開啟 JavaScript 才能操作。</p>
+</div>
+<p>「夠不夠」用的是這一步量到的數字：<code>work</code> 這個 task 在 ESP32-C3 上用掉了 416 bytes。我們的程式不會踩到，因為從第 3 步起就一律寫 <code>STACK_BYTES(1024)</code>，由它換算成各自的單位：</p>
+@@CODE app/stack_bytes.h | #define STACK_BYTES(n) | sizeof(char | 除以 sizeof(StackType_t)：STM32 是 4，ESP32-C3 是 1 | sizeof(StackType_t)@@
+<h3>編不過的差異，放在一個地方轉接</h3>
+<p>第 5 步學過的 critical section，在 ESP-IDF 的寫法不同：</p>
+@@CODE board/esp32c3/compat/task.h | /* ESP-IDF 的核心也要能跑在雙核心 | #define taskEXIT_CRITICAL() | 為什麼 ESP-IDF 要多一個參數 | #define taskENTER_CRITICAL() ; #define taskEXIT_CRITICAL()@@
+<p>關中斷只能讓<strong>自己這顆核心</strong>不被打斷。如果晶片有兩顆核心，另一顆照樣可以同時改同一個變數，所以還要一個兩邊都看得到的鎖，叫 <strong>spinlock</strong>：拿不到的人就原地一直試。ESP32-C3 只有一顆核心，不需要它。第 16b 步會用雙核心的晶片重現這個問題。</p>
+
+<h2 id="s4">15.4　硬體層：UART 一次可以來好幾個字</h2>
+<p>STM32 的 UART 只有一格，來一個字就要拿走一個。ESP32-C3 的 UART 有一條 128 格的隊伍（FIFO），由硬體自己排。所以中斷處理要一次拿到沒有為止：</p>
+@@CODE board/esp32c3/board.c | static void on_uart(void *arg) | } | 先清掉通知，再拿字 | uart_ll_clr_intsts_mask ; while@@
+<p>裡面呼叫的 <code>USART1_IRQHandler()</code> 就是第 10a 步寫的那一個，一個字都沒改。名稱是 STM32 的，看起來有點怪，但留著它，<code>app/command.c</code> 就不必知道自己在哪一顆晶片上。</p>
+<h3>「滿了」是大於，還是大於等於</h3>
+@@CODE board/esp32c3/board.c | /* 晶片的說明寫著：FULL 是 | #define RX_IDLE_BITS | 一個字的差別 | UART_INTR_RXFIFO_TOUT@@
+<p>如果只靠「滿了」這個通知，命令最後的換行會孤伶伶地留在 FIFO 裡，直到下一條命令進來才被看到。<strong>模擬器測不出這個問題</strong>，因為樂鑫的 QEMU 在剛好等於門檻時也會通知。我們是讀暫存器說明才發現的，真正的驗證要等第 15b 步。</p>
+
+<h2 id="s5">15.5　出事的時候，換成 ESP-IDF 來說</h2>
+<h3>先跑一次</h3>
+<p>測試韌體 <code>trouble</code> 收到字母 <code>h</code> 之後，有一個 task 會開始空轉，再也不等待。它的優先權是 1，只比 idle 高：</p>
+@@CMD hog@@
+@@OUT hog | 1 12 13 14 16 21@@
+<ol class="notes">
+<li><b class="mk">①</b> 判定不通過，因為事件中間出現了不是事件的文字。</li>
+<li><b class="mk">②</b> 心跳到 5 秒都還正常。它比較急，不受影響，所以<strong>從外面看不出有問題</strong>。</li>
+<li><b class="mk">③</b> 看門狗（watchdog）出聲了。行首括號裡的時間是 ESP-IDF 自己的計時，在模擬器裡不準，不要拿來和我們的毫秒比。</li>
+<li><b class="mk">④</b> 誰沒有來報到：idle task。</li>
+<li><b class="mk">⑤</b> 兇手：當時正在執行的是 <code>culprit</code>。</li>
+<li><b class="mk">⑥</b> 停住。這是我們改過的設定，ESP-IDF 預設只會印警告，然後繼續跑。</li>
+</ol>
+<p>看門狗是廠商加的，上游 FreeRTOS 沒有。它的做法是：idle task 要定期報到，5 秒沒來，就代表有人一直佔著 CPU。STM32 那邊要自己做，排在第 13 步。</p>
+<table>
+<thead><tr><th>出事的種類</th><th>STM32：第 6 步自己做的</th><th>ESP-IDF 內建的</th></tr></thead>
+<tbody>
+<tr><td><code>configASSERT</code> 不成立</td><td><code>FAULT</code>、<code>ASSERT</code> 兩筆事件</td><td>一行 <code>assert failed</code>，有 task、檔名、行號</td></tr>
+<tr><td>stack 溢位</td><td>MPU 護欄</td><td>晶片自己比對 stack 指標。<strong>QEMU 沒有這個硬體</strong>，還沒驗過</td></tr>
+<tr><td>一直佔著 CPU</td><td class="bad">不會發現</td><td class="ok">看門狗</td></tr>
+</tbody>
+</table>
+
+<h2 id="s6">15.6　怎麼重現這一章</h2>
+<p>這一章停在第 15a 步完成時的程式。ESP-IDF 要另外安裝，下載約 700 MB，裝好約 3.9 GB，全部放在 repo 的 <code>.tools/</code> 裡：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout @@REV@@
+sudo apt install libslirp0 python3-venv
+scripts/setup.sh
+scripts/setup_esp32c3.sh
+scripts/test_all.sh</pre></div>
+<p>最後一行有 <code>含 ESP32-C3</code> 才代表這一章也測到了。看完用 <code>git checkout main</code> 切回來。</p>
+<table>
+<thead><tr><th>你看到的不一樣</th><th>怎麼辦</th></tr></thead>
+<tbody>
+<tr><td>Python 套件裝不起來</td><td>多半是連不到 PyPI。改用 <code>scripts/setup_esp32c3.sh --github</code>。這一章的輸出就是用這個方法裝好之後錄的；預設的方法還沒有人試過</td></tr>
+<tr><td>說少了 <code>libslirp</code></td><td>上面的 <code>apt install</code> 沒有做</td></tr>
+<tr><td><code>test_all</code> 說「ESP32-C3 沒有測」</td><td><code>setup_esp32c3.sh</code> 還沒跑完</td></tr>
+<tr><td>uart 那一項 LED 切換的次數不同</td><td>正常。命令什麼時候送到，看你的電腦當時多忙</td></tr>
+</tbody>
+</table>
+
+<h2 id="s7">15.7　常見錯誤</h2>
+<div class="errs">
+<div><h4>把 STM32 的 stack 數字照抄過來</h4><p><strong>後果</strong>：只剩四分之一，跑一陣子才壞。</p><p><strong>做法</strong>：用 bytes 寫，讓程式換算。</p></div>
+<div><h4>在 app_main() 裡呼叫 vTaskStartScheduler()</h4><p><strong>後果</strong>：排程器早就啟動了，它不是設計成可以啟動兩次的。</p><p><strong>做法</strong>：建立完 task 就讓 <code>app_main()</code> 結束。</p></div>
+<div><h4>邊建立 task，邊假設它們還沒開始跑</h4><p><strong>後果</strong>：比較急的 task 馬上執行，用到還不存在的 queue。</p><p><strong>做法</strong>：先建立 queue 再建立 task，或像這一章一樣先調到最急。</p></div>
+<div><h4>先拿字，再清中斷的通知</h4><p><strong>後果</strong>：兩個動作之間才到的字，通知被一起清掉，那個字卡住。</p><p><strong>做法</strong>：先清通知，再拿到沒有為止。</p></div>
+<div><h4>把 ESP-IDF 的紀錄全部關掉</h4><p><strong>後果</strong>：看門狗停機時只剩一堆暫存器，沒有原因。</p><p><strong>做法</strong>：保留「錯誤」這一級。</p></div>
+<div><h4>模擬器通過，就當作板子會動</h4><p><strong>後果</strong>：15.4 節的換行就是反例。</p><p><strong>做法</strong>：查清楚模型和晶片哪裡不同，把它列成上板要驗的項目。</p></div>
+</div>
+
+<h2 id="s8">15.8　小結與自我測驗</h2>
+<p>同一套應用程式現在能在兩種 CPU 上跑，事件逐筆相同。電腦上能做的步驟到這裡告一段落，接下來都需要板子：STM32 是第 2 步，ESP32-C3 是第 15b 步。</p>
+<details><summary>在 ESP-IDF 填 xTaskCreate(…, 256, …)，會拿到多少 stack？</summary><p>256 bytes。在 STM32 是 256 個 word，也就是 1,024 bytes。</p></details>
+<details><summary>為什麼 app_main() 要先把自己調到最急？</summary><p>排程器已經在跑了。不調的話，建立一個比較急的 task，它會馬上搶走 CPU，那時後面的東西都還沒建立。</p></details>
+<details><summary>ESP32-C3 只有一顆核心，為什麼 ESP-IDF 的 critical section 還要給 spinlock？</summary><p>同一套 ESP-IDF 也給雙核心的 ESP32 用，寫法要統一。在單核心上，那個參數沒有作用。</p></details>
+<details><summary>心跳一直正常，能不能說系統沒問題？</summary><p>不能。15.5 節裡，心跳的優先權比較高，所以照常執行，但比兇手不急的 task 全部都停了。</p></details>
+<details><summary>兩顆晶片 60 秒的事件完全相同，可以說它們一樣快嗎？</summary><p>不可以。事件都排在 tick 上，而模擬器的時間是固定換算的。它證明的是邏輯相同，快慢要在板子上量。</p></details>
+
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step10a.html">← 第 10a 步</a><span class="off next">下一章還沒寫 →</span></nav>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const NEED = 416, FULL = 4096; // work task 在 ESP32-C3 上量到的用量；長條的滿格
+  const CHIPS = [['STM32', 4], ['ESP32-C3', 1]];
+  function draw() {
+    const n = Number($('stk-n').value);
+    $('stk-nv').textContent = n;
+    const short = [];
+    $('stk-r').replaceChildren(...CHIPS.map(([name, unit]) => {
+      const got = n * unit, ok = got >= NEED, tr = document.createElement('tr');
+      if (!ok) short.push(name);
+      const bar = document.createElement('div');
+      bar.className = ok ? 'bar' : 'bar bad';
+      bar.style.width = `${100 * got / FULL}%`;
+      for (const [content, cls] of [[name, ''], [`${n} × ${unit} = ${got} bytes`, ''], [bar, ''], [ok ? '夠' : '溢位', ok ? 'ok' : 'bad']]) {
+        const td = document.createElement('td');
+        td.append(content);
+        td.className = cls;
+        tr.append(td);
+      }
+      return tr;
+    }));
+    $('stk-msg').textContent = short.length ? `要用 ${NEED} bytes，${short.join('、')} 不夠。` : `要用 ${NEED} bytes，兩邊都夠。`;
+  }
+  $('stk-n').addEventListener('input', draw);
+  draw();
+})();
+</script>
+</body>
+</html>
