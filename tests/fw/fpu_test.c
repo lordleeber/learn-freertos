@@ -59,10 +59,7 @@ static void fpu_task(void *arg)
     for (;;) {
         uint32_t sum = sum_with_all_registers(job->step, ROUNDS);
 
-        /* 兩個 task 都要送事件，送的時候先不准換 task */
-        vTaskSuspendAll();
         event_emit("FPU", (const uint32_t[]){job->id, job->step, ROUNDS, sum}, 4);
-        (void)xTaskResumeAll();
     }
 }
 

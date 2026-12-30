@@ -64,8 +64,10 @@ function(add_rtos_firmware name)
 endfunction()
 
 # 裸機對照組，不含 FreeRTOS。Step 2 的實機基線也用它，所以要一直編得過
-add_firmware(superloop app/superloop.c board/common/time_systick.c)
+add_firmware(superloop app/superloop.c app/event_lock_none.c board/common/time_systick.c)
 # 主角：後面的 step 都加在這個韌體上
-add_rtos_firmware(rtos app/heartbeat.c)
-# 只給測試用
-add_rtos_firmware(fpu_test tests/fw/fpu_test.c)
+add_rtos_firmware(rtos app/rtos_main.c app/heartbeat.c app/blink.c app/work.c app/event_lock_rtos.c)
+# 以下只給測試用
+add_rtos_firmware(fpu_test tests/fw/fpu_test.c app/event_lock_rtos.c)
+add_rtos_firmware(emit_race tests/fw/emit_race.c app/event_lock_rtos.c)
+add_rtos_firmware(emit_race_nolock tests/fw/emit_race.c app/event_lock_none.c) # 對照組：沒有保護

@@ -188,6 +188,71 @@ class LedStats(unittest.TestCase):
         self.assertTrue(any("沒有交替" in e for e in r.errors))
 
 
+class LedSchedule(unittest.TestCase):
+    """--led-ms：第 n 次切換要在 n × 半週期 ±1 ms，寫進暫存器的次數也要對。"""
+
+    @staticmethod
+    def run_(toggles, work=(), end=1000, drop_writes=0, **kw):
+        """toggles 是 [(ms, 編號)]，照時間排好；GPIO 紀錄照著產生，尾巴少寫 drop_writes 筆。"""
+        state, events, gpio = {}, [], list(Gpio.INIT)
+        for ms, led in toggles:
+            state[led] = 1 - state.get(led, 0)
+            events.append((ms, "LED", led, state[led]))
+            value = {(0, 1): 1 << 29, (0, 0): 1 << 13, (1, 1): 1, (1, 0): 1 << 16}[led, state[led]]
+            gpio.append(f"GPIO{'CB'[led]}: unimplemented device write (size 4, offset 0x018, value 0x{value:08x})")
+        for s, e in work:
+            events += [(s, "WORK", 1), (e, "WORK", 0)]
+        events.sort(key=lambda e: e[0])
+        lines = log(BOOT, *events, (end, "BEAT", 0))
+        return cl.check(lines, gpio=gpio[:len(gpio) - drop_writes], led_ms=[200, 700], **kw)
+
+    GOOD = [(200, 0), (400, 0), (600, 0), (700, 1), (800, 0)]
+
+    def test_on_time_passes_and_counts_register_writes(self):
+        r = self.run_(self.GOOD)
+        self.assertEqual(r.errors, [])
+        self.assertEqual(r.led_counts, {0: (4, 4, 0), 1: (1, 1, 0)})  # 紀錄、暫存器、最多晚幾 ms
+
+    def test_toggle_due_at_the_very_end_is_optional(self):
+        # 紀錄剛好在 1000 ms 結束，那一刻該切換的 LED 可能來不及收到
+        self.assertEqual(self.run_([*self.GOOD, (1000, 0)]).errors, [])
+
+    def test_counts_only_up_to_the_requested_time(self):
+        # 收到 1000 ms，只算到 700 ms（含）：後面的切換與暫存器寫入都不能算進來
+        r = self.run_(self.GOOD, count_ms=700)
+        self.assertEqual((r.errors, r.led_counts), ([], {0: (3, 3, 0), 1: (1, 1, 0)}))
+
+    def test_log_shorter_than_the_requested_time_fails(self):
+        self.assertTrue(any("次數" in e for e in self.run_(self.GOOD, count_ms=2000).errors))
+
+    def test_missing_toggle_fails(self):
+        self.assertTrue(any("LED 0" in e and "次數" in e for e in self.run_(self.GOOD[:-1]).errors))
+
+    def test_drift_fails_even_if_every_interval_is_close(self):
+        r = self.run_([(202, 0), (404, 0), (606, 0), (700, 1), (808, 0)])
+        self.assertTrue(any("LED 0" in e and "晚" in e for e in r.errors))
+        self.assertEqual(r.led_counts[0][2], 8)
+
+    def test_too_early_fails(self):
+        self.assertTrue(self.run_([(150, 0), *self.GOOD[1:]]).errors)
+
+    def test_missing_register_writes_fail(self):
+        self.assertTrue(self.run_(self.GOOD, drop_writes=1).errors)
+
+    LATE = [(200, 0), (440, 0), (600, 0), (700, 1), (800, 0)]
+
+    def test_late_toggle_during_work_is_explained_only_when_asked(self):
+        self.assertTrue(self.run_(self.LATE, work=[(390, 440)]).errors)
+        r = self.run_(self.LATE, work=[(390, 440)], late_in_work=True)
+        self.assertEqual((r.errors, r.led_counts[0][2]), ([], 40))
+
+    def test_late_toggle_without_matching_work_is_never_explained(self):
+        for work in ([], [(300, 350)], [(390, 420)], [(410, 440)]):
+            with self.subTest(work):
+                r = self.run_(self.LATE, work=work, late_in_work=True)
+                self.assertTrue(any("無法用阻塞工作解釋" in e for e in r.errors))
+
+
 class Beats(unittest.TestCase):
     """心跳每 500 ms 一筆，第一筆在 500 ms，編號從 0 開始。"""
 
