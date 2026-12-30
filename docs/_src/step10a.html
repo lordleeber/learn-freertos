@@ -163,13 +163,11 @@
 <li><b class="mk">⑥</b> 同上，拿掉記號，就是 10.4 節的情況。電腦端的判定抓得到。</li>
 <li><b class="mk">⑦</b> <code>fault</code> 命令讓韌體故意出事，用來測第 6 步的故障回報。正式的韌體沒有編進去，只會回答 <code>OFF</code>。</li>
 </ol>
-<p>問題出在長度。<code>led 250</code> 加換行是 8 個字，它的回應是這兩行，加起來五十幾個字：</p>
-<div class="out"><p>一條命令換來的兩行</p><pre>$2201,8100,RATE,0,250*..
-$2202,8100,RSP,731,OK,led,250*..</pre></div>
+<p>問題出在長度。<code>led 100</code> 加換行是 8 個字，它換來的是 10.1 節的 ② 和 ③ 兩行，加起來 44 個字。跑久了，序號和毫秒的位數變多，還會更長。</p>
 <p>兩個方向的速度一樣，所以電腦用全速送，韌體怎麼樣都回不完。解法是兩邊各讓一步：</p>
 <div class="cards">
 <div><h4>電腦端：等回應</h4><p>送出去、還沒收到回應的命令，合計不超過 <strong>128 bytes</strong>。這正是 stream buffer 的大小，所以它<strong>不可能滿</strong>。</p></div>
-<div><h4>韌體：空一點再做</h4><p>command task 做下一條之前，先等送出的緩衝區空出四分之三，回應才不會放不下。</p></div>
+<div><h4>韌體：空一點再做</h4><p>command task 做下一條之前，先等送出的緩衝區空出四分之三，回應才不會放不下。狀態回報行數多，每一行都等。</p></div>
 </div>
 @@CODE app/event_out_task.c | void log_wait_room(void) | } | 不急的人才等。LED、按鍵、心跳不會呼叫它 | vTaskDelay(1)@@
 <p>第 7 步說過「滿了就丟，不等」，這裡為什麼可以等？因為那條規則是給<strong>要準時的 task</strong>。命令晚 20 ms 做，沒有人看得出來；LED 晚 20 ms 就看得出來了。</p>
@@ -201,7 +199,7 @@ scripts/test_all.sh</pre></div>
 </div>
 
 <h2 id="s8">10.8　小結與自我測驗</h2>
-<p>韌體現在聽得懂命令，聽不清楚的時候也會說。模擬器還留下三件事沒有回答：真的 UART 會不會因為中斷太慢而漏字、DMA 接收，以及電腦全速送一萬條的結果。它們在第 10b 步，要用到板子。</p>
+<p>韌體現在聽得懂命令，聽不清楚的時候也會說。模擬器還留下三件事沒有回答：真的 UART 會不會漏字或收壞（模擬器的不會）、DMA 接收，以及電腦全速送一萬條的結果。它們在第 10b 步，要用到板子。</p>
 <p>下一步（Step 15a）先不等板子，把同一套程式搬到另一顆 CPU：ESP32-C3。</p>
 <details><summary>stream buffer 是 128 bytes，command task 最久可以多久不來拿？</summary><p>115200 每秒 11,520 個字，也就是 1 ms 約 11.5 個。128 ÷ 11.5 約 11 ms。照規則等回應的話，電腦在這之前就會停下來，所以永遠不會滿。</p></details>
 <details><summary>為什麼 stat 命令可以用 task notification，按鍵卻不行？</summary><p>stat 只是叫醒狀態回報的 task，連續叫三次、只做一次也沒關係。按鍵在乎每一次。這就是第 8 步的結論。</p></details>

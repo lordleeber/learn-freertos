@@ -1,26 +1,26 @@
 == main
 命令 1000 條，回應 1000 個
-UART 收到 11440 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉 0 次
+UART 收到 11440 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉或收壞 0 次
 == typed
 按鍵 60 次，收到 60 次，漏接 0 次
 命令 200 條，回應 200 個
-UART 收到 1990 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉 0 次
+UART 收到 1990 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉或收壞 0 次
 == slow
 命令 1000 條，回應 1000 個
-UART 收到 11290 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉 0 次
+UART 收到 11290 bytes，stream buffer 滿丟掉 0 bytes，硬體漏掉或收壞 0 次
 == greedy
-命令 1000 條，回應 40 個
-UART 收到 11290 bytes，stream buffer 滿丟掉 10799 bytes，硬體漏掉 0 次
-不通過：命令 'led 250                                                               \n' 的回應應該是 LONG,-,0，收到 GARBLED,-,0（26 ms）
-不通過：送了 1000 條命令，收到 40 個回應
+命令 1000 條，回應 49 個
+UART 收到 11290 bytes，stream buffer 滿丟掉 10567 bytes，硬體漏掉或收壞 0 次
+不通過：命令 'led 250                                                                \r\n' 的回應應該是 LONG,-,0，收到 GARBLED,-,0（9 ms）
+不通過：送了 1000 條命令，收到 49 個回應
 == flood
-命令 2000 條，回應 833 個
-UART 收到 17997 bytes，stream buffer 滿丟掉 10352 bytes，硬體漏掉 0 次
+命令 2000 條，回應 771 個
+UART 收到 17997 bytes，stream buffer 滿丟掉 10852 bytes，硬體漏掉或收壞 0 次
 == nomark
-命令 2000 條，回應 1062 個
-UART 收到 17997 bytes，stream buffer 滿丟掉 8363 bytes，硬體漏掉 0 次
-不通過：執行了沒有送過（或順序不對）的命令：Record(seq=3, ms=0, evt='RSP', args=('1', 'ARG', 'led', '0'))
-不通過：0 ms 之前少了 21 條命令，卻沒有回報 GARBLED
+命令 2000 條，回應 783 個
+UART 收到 17997 bytes，stream buffer 滿丟掉 10775 bytes，硬體漏掉或收壞 0 次
+不通過：執行了沒有送過（或順序不對）的命令：Record(seq=4, ms=1, evt='RSP', args=('1', 'OK', 'led', '100'))
+不通過：1 ms 之前少了 4 條命令，卻沒有回報 GARBLED
 fault stack：FAULT,STACK,culprit
 fault heap：FAULT,HEAP,culprit
 fault cpu：FAULT,CPU,culprit
