@@ -69,6 +69,7 @@ int main(void)
 
     board_init();
     event_boot();
+    log_start();
     /* 優先權相同，每個 tick 輪流一次 */
     for (size_t i = 0; i < 2; i++) {
         BaseType_t ok = xTaskCreate(fpu_task, "fpu", STACK_BYTES(1024), (void *)&jobs[i], tskIDLE_PRIORITY + 1, NULL);

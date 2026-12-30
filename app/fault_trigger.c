@@ -3,6 +3,7 @@
 #include "task.h"
 
 #include "app_tasks.h"
+#include "event.h"
 #include "experiment.h"
 
 #if FAULT_TRIGGER == FAULT_NONE
@@ -75,6 +76,13 @@ static void culprit_task(void *arg)
         (void)culprit_low((uint32_t)me.pxStackBase + stack_guard_cost(me.pxStackBase));
         break;
     }
+#if FAULT_TRIGGER == FAULT_LOG_BROKEN
+    case FAULT_LOG_BROKEN:
+        vTaskDelay(1); /* LED 剛在這個時候送出一行。UART 夠慢的話，現在正好送到一半 */
+        log_break();
+        configASSERT(FAULT_TRIGGER == FAULT_NONE);
+        break;
+#endif
     case FAULT_ISR:
         NVIC_SetPendingIRQ(EXTI0_IRQn); /* 不必真的按，直接讓按鍵的中斷進來 */
         break;

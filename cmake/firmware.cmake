@@ -58,7 +58,7 @@ function(add_firmware name)
 endfunction()
 
 function(add_rtos_firmware name)
-    add_firmware(${name} ${ARGN} app/fault.c app/idle_hook.c board/common/stack_guard.c board/common/time_freertos.c)
+    add_firmware(${name} ${ARGN} app/fault.c app/idle_hook.c app/event_out_task.c app/ring.c board/common/stack_guard.c board/common/time_freertos.c)
     # 區域變數不能超過 stack 護欄的大小（board/stack_guard.h），否則一個函式就能整個跨過護欄
     target_compile_options(${name} PRIVATE "$<$<COMPILE_LANGUAGE:C>:-Wframe-larger-than=128;-Wvla;-Walloca>")
     target_include_directories(${name} SYSTEM PRIVATE ${KERNEL_INCLUDES})
@@ -66,11 +66,15 @@ function(add_rtos_firmware name)
 endfunction()
 
 # 裸機對照組，不含 FreeRTOS。Step 2 的實機基線也用它，所以要一直編得過
-add_firmware(superloop app/superloop.c app/event_lock_none.c board/common/time_systick.c)
+add_firmware(superloop app/superloop.c app/event_out_direct.c board/common/time_systick.c)
 # 主角：後面的 step 都加在這個韌體上
 add_rtos_firmware(rtos app/rtos_main.c app/heartbeat.c app/blink.c app/button.c app/debounce.c app/work.c
-                  app/status.c app/fault_trigger.c app/event_lock_rtos.c)
+                  app/status.c app/fault_trigger.c)
+# 優先權反轉的實驗，和主角分開，才不會被別的 task 干擾。板子上也要跑，所以不放在 tests/
+add_rtos_firmware(inversion app/inversion.c)
 # 以下只給測試用
-add_rtos_firmware(fpu_test tests/fw/fpu_test.c app/event_lock_rtos.c)
-add_rtos_firmware(emit_race tests/fw/emit_race.c app/event_lock_rtos.c)
-add_rtos_firmware(emit_race_nolock tests/fw/emit_race.c app/event_lock_none.c) # 對照組：沒有保護
+add_rtos_firmware(fpu_test tests/fw/fpu_test.c)
+add_rtos_firmware(emit_race tests/fw/emit_race.c)
+target_compile_definitions(emit_race PRIVATE PRIO_LOG=2)
+add_rtos_firmware(emit_race_nolock tests/fw/emit_race.c)
+target_compile_definitions(emit_race_nolock PRIVATE PRIO_LOG=2 EVENT_LOCK=0) # 對照組：沒有保護

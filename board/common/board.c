@@ -131,11 +131,34 @@ bool board_button_irq_ack(void)
     return true;
 }
 
+#if UART_CHAR_US > 0
+static uint32_t s_uart_put_us; /* 上一個字是什麼時候寫的，只有對照組用到 */
+#endif
+
+bool board_uart_ready(void)
+{
+    /* QEMU 的 UART 送字不花時間。對照組用 TIM5 補上，不到時間就當作還沒送完 */
+#if UART_CHAR_US > 0
+    if ((TIM5->CR1 & TIM_CR1_CEN) != 0u && TIM5->CNT - s_uart_put_us < UART_CHAR_US) {
+        return false;
+    }
+#endif
+    return (USART1->SR & USART_SR_TXE) != 0u;
+}
+
+void board_uart_put(char c)
+{
+#if UART_CHAR_US > 0
+    s_uart_put_us = TIM5->CNT;
+#endif
+    USART1->DR = (uint8_t)c;
+}
+
 void board_uart_write(const char *data, size_t len)
 {
     for (size_t i = 0; i < len; i++) {
-        while ((USART1->SR & USART_SR_TXE) == 0u) {
+        while (!board_uart_ready()) {
         }
-        USART1->DR = (uint8_t)data[i];
+        board_uart_put(data[i]);
     }
 }

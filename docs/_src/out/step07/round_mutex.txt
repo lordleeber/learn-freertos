@@ -1,0 +1,12 @@
+共 4 輪，中優先權先於高優先權完成 0 輪
+高優先權等鎖：最短 8／中位 8／最長 8 ms
+低優先權放開鎖之前的優先權：4
+結果：通過
+$1,201,STEP,low,WANT,2*76
+$2,201,STEP,low,HOLD,2*76
+$3,203,STEP,high,WANT,4*0A
+$4,211,STEP,low,DONE,4*78
+$5,211,STEP,high,HOLD,4*0C
+$6,212,STEP,high,DONE,4*03
+$7,212,STEP,mid,RUN,3*22
+$8,232,STEP,mid,DONE,3*66

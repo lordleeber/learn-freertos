@@ -4,7 +4,7 @@
 
 - 規劃方法：[`project-bootstrap`](https://github.com/poyilee1030/mySkills/blob/main/project-bootstrap/SKILL.md)。step-1 合併之後，每一步用 [`step-execution`](https://github.com/poyilee1030/mySkills/blob/main/step-execution/SKILL.md) 執行。
 - 本文版本與相容性的查證日期：**2026-12-30**，來源編號 `[n]` 對應文末「查證來源」。
-- **目前進度：Step 1、Step 3～6 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
+- **目前進度：Step 1、Step 3～7 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
 - 2026-12-30 改版：主板由 STM32F103C8T6 換成 Black Pill，模擬器由 Renode 換成 QEMU，並多了一步「上板總驗」（Step 9），理由見第 7 節 D6～D8。
 
 ## 1. 專案目標
@@ -359,15 +359,21 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 **目標**：先把問題做出來並看到，再用 mutex 修好。
 
-- [ ] 三個優先權的 task 共用一個資源，先用 binary semaphore 保護
-- [ ] 中優先權 task 的工作量做成可調
-- [ ] 換成 mutex，其他都不動，重跑一次
-- [ ] UART 輸出改由單一 task 負責，避免各 task 搶同一個 UART
+- [x] 三個優先權的 task 共用一個資源，先用 binary semaphore 保護
+- [x] 中優先權 task 的工作量做成可調
+- [x] 換成 mutex，其他都不動，重跑一次
+- [x] UART 輸出改由單一 task 負責，避免各 task 搶同一個 UART
 
 **驗收**
 
 - [PC] 事件順序：semaphore 版本出現「中優先權先於高優先權完成」，mutex 版本不出現。
 - [PC] 中優先權工作量加到 4 倍時，semaphore 版本高優先權的等待跟著變長，mutex 版本不變。只比趨勢，不看絕對數字。
+
+**現況**：以上 [PC] 驗收在雲端的 QEMU 通過，數字在 [`docs/baseline.md`](docs/baseline.md)，教學頁是 [`docs/step07.html`](docs/step07.html)。實作時的決定：
+
+- **反轉的實驗是獨立的韌體 `inversion`**，不混進主程式。鎖的種類與中優先權的工作量用編譯選項切換，預設是修好的 mutex 版。
+- **每一輪都記下優先權**，所以看得到 mutex 把低優先權的 task 暫時調高（2 → 4），不只是看結果變好。
+- **UART 改由 log task 送**（D14）。另外把 UART 調成和板子一樣慢來驗證，因為 QEMU 送字不花時間，原本的問題在模擬器裡看不出來。
 
 ### Step 8：用 task notification 換掉 queue
 
@@ -521,11 +527,13 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 - **D10 裸機韌體 `superloop` 留著，和 FreeRTOS 韌體 `rtos` 並存。** Step 2 的實機基線要用裸機版，Step 5 也要拿它對照。代價是每次多編一個韌體，而且毫秒時基要有兩份實作，因為 SysTick 只有一個，FreeRTOS 韌體要讓給核心。
 
-- **D11 多個 task 共用 UART：送一行的期間暫停排程器。** 不關中斷，因為板子送一行約 2 ms，會漏掉 SysTick；也還不用 mutex，那是 Step 7 的主題。代價是要切換 LED 時，得先等別人送完手上那一行；兩個 LED 同時到期時，後做的還要多等先做的那一行。照 115200 計算，板子上最多可能晚約 4 ms，超過 Step 9 的容差。Step 7 改成由單一 task 送之後，這個等待會消失，所以 Step 9 要用 Step 7 之後的韌體量。
+- **D11 多個 task 共用 UART：送一行的期間暫停排程器。**（Step 7 起由 D14 取代） 不關中斷，因為板子送一行約 2 ms，會漏掉 SysTick；也還不用 mutex，那是 Step 7 的主題。代價是要切換 LED 時，得先等別人送完手上那一行；兩個 LED 同時到期時，後做的還要多等先做的那一行。照 115200 計算，板子上最多可能晚約 4 ms，超過 Step 9 的容差。Step 7 改成由單一 task 送之後，這個等待會消失，所以 Step 9 要用 Step 7 之後的韌體量。
 
 - **D12 去彈跳由中斷啟動、software timer 取樣，連續 5 次（5 ms）相同才承認。** 不在中斷裡去彈跳，因為中斷不能等；也不一直輪詢，沒有人按的時候 timer 是停的。代價是按著不放的期間每 1 ms 要醒來取樣一次。timer task 的優先權必須高於按鍵 task，否則「停止取樣」與「開始取樣」兩個命令會排錯順序，`app/button.c` 有編譯期檢查。
 
 - **D13 stack 溢位用 MPU 擋，不只靠核心的檢查。** 核心只在換 task 時看最末端 16 bytes，跳過那一段或先弄壞核心都抓不到（Step 3 實測）。改成每次換 task 時，把新 task 的 stack 最低 128 bytes 設成唯讀。代價是每個 task 少 128～255 bytes 可用，而且每次換 task 多寫一個暫存器。單一函式的區域變數限制在 128 bytes 以內，由編譯選項檢查，否則一個函式就能整個跨過護欄。第三方程式庫不受這個檢查管，之後加入時要另外看。
+
+- **D14 事件先放進緩衝區，由低優先權的 log task 送出；滿了就丟，不等。** 等的話，急的 task 又會被 UART 拖住。丟掉會跳號，PC 端一定看得到，不會默默少一筆。緩衝區 1 KB，一次狀態回報約 300 bytes。log task 和阻塞工作同優先權，低於所有要準時的 task。上鎖仍用暫停排程器，但只剩組一行字與複製的時間。目前是輪詢送出，忙著等 UART 的時間會算在 log task 的 CPU 使用率上；改用 DMA 的話，留到 Step 10 之後再評估。
 
 ### 後備方案
 

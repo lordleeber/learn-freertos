@@ -4,6 +4,17 @@
 #ifndef EXPERIMENT_H
 #define EXPERIMENT_H
 
+/* 以下兩個只有 inversion 韌體用到，見 app/inversion.c。
+ * 1：共用的東西用 mutex 保護。0：用 binary semaphore，會發生優先權反轉 */
+#ifndef SHARE_USE_MUTEX
+#define SHARE_USE_MUTEX 1
+#endif
+
+/* 中優先權 task 的工作量是幾倍 */
+#ifndef MID_SCALE
+#define MID_SCALE 1
+#endif
+
 /* 0：不建立阻塞工作的 task */
 #ifndef WORK_ENABLED
 #define WORK_ENABLED 1
@@ -50,6 +61,7 @@
 #define FAULT_ISR        6 /* 觸發按鍵中斷。要搭配 BUTTON_IRQ_PRIO=4 才會在中斷裡 assert */
 #define FAULT_LOW_STACK  7 /* stack 只剩幾十 bytes 時 assert 不成立 */
 #define FAULT_CPU_MAIN   8 /* 排程器還沒啟動，main() 就執行到不存在的指令 */
+#define FAULT_LOG_BROKEN 9 /* 一行送到一半時，事件的緩衝區被寫壞，接著 assert 不成立 */
 #ifndef FAULT_TRIGGER
 #define FAULT_TRIGGER FAULT_NONE
 #endif
@@ -62,6 +74,21 @@
 /* 0：不設 stack 護欄，只剩核心自己的檢查 */
 #ifndef STACK_GUARD
 #define STACK_GUARD 1
+#endif
+
+/* 事件的緩衝區，要是 2 的次方。狀態回報一次約 300 bytes，加上別人的事件還有很多餘裕 */
+#ifndef LOG_BUF_BYTES
+#define LOG_BUF_BYTES 1024
+#endif
+
+/* 0：送事件時不上鎖 */
+#ifndef EVENT_LOCK
+#define EVENT_LOCK 1
+#endif
+
+/* UART 每個字最少花幾微秒。QEMU 送字不花時間，填 87 就是板子 115200 的速度（10 個位元） */
+#ifndef UART_CHAR_US
+#define UART_CHAR_US 0
 #endif
 
 /* 微秒計數從多少開始。填接近 2^32 的值，不用等 71 分鐘就能看到它歸零 */
