@@ -225,6 +225,19 @@ class LedSchedule(unittest.TestCase):
     def test_log_shorter_than_the_requested_time_fails(self):
         self.assertTrue(any("次數" in e for e in self.run_(self.GOOD, count_ms=2000).errors))
 
+    def test_last_toggle_gets_the_same_tolerance_as_the_others(self):
+        # 第 3 次該在 600 ms，晚 1 ms 才切換：在容差內，不能因為只算到 600 ms 就說它不見了
+        r = self.run_([(200, 0), (400, 0), (601, 0)], end=690, count_ms=600)
+        self.assertEqual((r.errors, r.led_counts[0]), ([], (3, 3, 1)))
+
+    def test_last_toggle_delayed_past_the_end_by_work_is_explained(self):
+        toggles = [(200, 0), (440, 0), (600, 0)]
+        r = self.run_(toggles, work=[(390, 440)], end=690, count_ms=400, late_in_work=True)
+        self.assertEqual((r.errors, r.led_counts[0]), ([], (2, 2, 40)))
+
+    def test_too_many_toggles_fail(self):
+        self.assertTrue(self.run_([(200, 0), (300, 0), (400, 0), (600, 0)], end=690).errors)
+
     def test_missing_toggle_fails(self):
         self.assertTrue(any("LED 0" in e and "次數" in e for e in self.run_(self.GOOD[:-1]).errors))
 

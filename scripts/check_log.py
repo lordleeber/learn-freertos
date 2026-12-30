@@ -206,35 +206,39 @@ def _check_gpio(res, gpio):
 
 
 def _check_led_schedule(res, half_ms, late_in_work, count_ms):
-    """每個 LED 的第 n 次切換應該在 n × 半週期。用開機起算的絕對時間比，每圈只差一點的漂移才藏不住。
+    """每個 LED 的第 n 次切換應該在 n × 半週期 ±1 ms。用開機起算的絕對時間比，每圈只差一點的漂移才藏不住。
 
-    只看到 count_ms 為止（含），不同韌體的紀錄才能比次數。沒給就看到紀錄結束的前一毫秒，
-    因為剛好在最後一刻該切換的那一次可能來不及收到。
+    只看「應該在 count_ms 以前（含）切換」的那幾次，不同韌體的紀錄才能比次數。
+    沒給就看到紀錄結束的前 2 ms，因為最後一刻的切換可能來不及收到。
     """
-    end = res.records[-1].ms - 1 if count_ms is None else count_ms
-    toggles = [r for r in res.records if r.evt == "LED" and r.ms <= end]
-    # 暫存器寫入沒有時間，只有順序。模擬器被停下來之前還會多寫幾筆，所以只取對應的那一段
-    writes_seen = (res.led_writes or [])[:len(toggles)]
+    end = res.records[-1].ms - 2 if count_ms is None else count_ms
     windows = _work_windows(res.records)
+
+    def on_time(due, t):
+        # 工作從 s 做到 e：該切換的時刻落在裡面，而且工作一結束就切換，才算是被它拖到
+        return abs(t - due) <= 1 or (
+            late_in_work and any(s <= due <= e and e <= t <= e + 1 for s, e in windows))
+
     for led, half in enumerate(half_ms):
-        times = [r.ms for r in toggles if r.args[0] == str(led)]
-        late = [t - n * half for n, t in enumerate(times, 1)]
-        writes = sum(w[0] == led for w in writes_seen)
-        res.led_counts[led] = (len(times), writes, max(late, default=0))
         res.led_expected[led] = expected = end // half
-        for name, n in (("紀錄", len(times)), ("暫存器寫入", writes)):
+        # (第幾次, 應該的時刻, 實際的時刻)。早於 end 就出現的，不管輪不輪得到它都要看，才抓得到太多次
+        toggles = [(n, n * half, r.ms) for n, r in
+                   enumerate((r for r in res.records if r.evt == "LED" and r.args[0] == str(led)), 1)
+                   if n <= expected or r.ms < end]
+        # 在期限內完成的次數：到 end 為止，或是稍晚但有正當理由
+        done = [(due, t) for _, due, t in toggles if t <= end or on_time(due, t)]
+        count = len(done)
+        # 暫存器寫入沒有時間，只有順序；順序已經由 _check_gpio 逐筆對過，這裡只看數量夠不夠
+        writes = min(count, sum(w[0] == led for w in res.led_writes or []))
+        res.led_counts[led] = (count, writes, max((t - due for due, t in done), default=0))
+        for name, n in (("紀錄", count), ("暫存器寫入", writes)):
             if n < expected and (name == "紀錄" or res.led_writes is not None):
                 res.errors.append(f"LED {led} 的切換次數不對：到 {end} ms 為止應有 {expected} 次，{name}只有 {n} 次")
-        bad = []
-        for n, (t, d) in enumerate(zip(times, late), 1):
-            # 工作從 s 做到 e：該切換的時刻落在裡面，而且工作一結束就切換，才算是被它拖到
-            explained = d > 0 and any(s <= n * half <= e and e <= t <= e + 1 for s, e in windows)
-            if abs(d) > 1 and not (late_in_work and explained):
-                bad.append((n, t, d))
+        bad = [x for x in toggles if not on_time(*x[1:])]
         if bad:
-            n, t, d = bad[0]
+            n, due, t = bad[0]
             res.errors.append(f"LED {led} 有 {len(bad)} 次沒有準時{'，而且無法用阻塞工作解釋' if late_in_work else ''}。"
-                              f"第一次是第 {n} 次：應在 {n * half} ms，實際 {t} ms（晚 {d} ms）")
+                              f"第一次是第 {n} 次：應在 {due} ms，實際 {t} ms（晚 {t - due} ms）")
 
 
 def _check_race(res, minimum):

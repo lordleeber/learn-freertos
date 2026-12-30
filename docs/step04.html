@@ -367,18 +367,18 @@ $536,3,RACE,0,532*12</pre></div>
 <li><b class="mk">②</b> 有保護：每一行都完整，序號連續。</li>
 </ol>
 <h3>做法：送一行的期間不准換 task</h3>
-<figure class="code" data-rev="WORK"><p class="cap"><b>app/event_lock_rtos.c:13–16</b> 暫停排程器</p><pre><span class="ln" data-n="13"><i class="kw">void</i> event_lock(<i class="kw">void</i>)</span><span class="ln" data-n="14">{</span><span class="ln hl" data-n="15">    vTaskSuspendAll();</span><span class="ln" data-n="16">}</span></pre></figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/event_lock_rtos.c:14–17</b> 暫停排程器</p><pre><span class="ln" data-n="14"><i class="kw">void</i> event_lock(<i class="kw">void</i>)</span><span class="ln" data-n="15">{</span><span class="ln hl" data-n="16">    vTaskSuspendAll();</span><span class="ln" data-n="17">}</span></pre></figure>
 <figure class="code" data-rev="WORK"><p class="cap"><b>app/event.c:29–41</b> 編號、讀時間、送出，全部包在一起</p><pre><span class="ln" data-n="29"><i class="kw">void</i> event_emit(<i class="kw">const</i> <i class="kw">char</i> *evt, <i class="kw">const</i> <i class="type">uint32_t</i> *args, <i class="type">size_t</i> n)</span><span class="ln" data-n="30">{</span><span class="ln" data-n="31">    <i class="kw">char</i> buf[PROTO_LINE_MAX + <i class="num">1u</i>];</span><span class="ln" data-n="32">    proto_msg m;</span><span class="ln" data-n="33"></span><span class="ln hl" data-n="34">    event_lock();</span><span class="ln" data-n="35">    proto_begin(&amp;m, buf, <i class="kw">sizeof</i> buf, s_seq, board_millis(), evt);</span><span class="ln" data-n="36">    <i class="kw">for</i> (<i class="type">size_t</i> i = <i class="num">0</i>; i &lt; n; i++) {</span><span class="ln" data-n="37">        proto_u32(&amp;m, args[i]);</span><span class="ln" data-n="38">    }</span><span class="ln" data-n="39">    send(&amp;m);</span><span class="ln hl" data-n="40">    event_unlock();</span><span class="ln" data-n="41">}</span></pre></figure>
 <table>
 <thead><tr><th>做法</th><th>擋住誰</th><th>為什麼（不）用</th></tr></thead>
 <tbody>
 <tr><td>關中斷</td><td>其他 task 和中斷</td><td>板子送一行約 2 ms，SysTick 每 1 ms 一次，會漏掉 tick，時間就不準</td></tr>
-<tr><td><strong>暫停排程器</strong>（這一步用的）</td><td>其他 task</td><td>中斷照常，期間的 tick 由核心記著，恢復時補上。代價是急的 task 也要等，板子上最多約 2 ms</td></tr>
+<tr><td><strong>暫停排程器</strong>（這一步用的）</td><td>其他 task</td><td>中斷照常，期間的 tick 由核心記著，恢復時補上。代價是急的 task 也要等別人送完。兩個 LED 同時到期時要等兩行，板子上最多約 4 ms</td></tr>
 <tr><td>mutex</td><td>只有也要用 UART 的 task</td><td>第 7 步的主題，會先看到用錯時的後果</td></tr>
 <tr><td>專門一個 task 負責送</td><td>誰都不擋</td><td>要先有傳遞資料的方法，第 7 步改成這樣</td></tr>
 </tbody>
 </table>
-<p>約 2 ms 是用 115200、一行 20 個字算出來的，還沒在板子上量過。</p>
+<p>一行約 2 ms 是用 115200、一行 20 個字算出來的，還沒在板子上量過。QEMU 送 UART 不花時間，所以這個代價在這一章的紀錄裡看不到。</p>
 
 <h2 id="s8">4.8　怎麼重現這一章</h2>
 <p>這一章停在第 4 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
@@ -406,7 +406,7 @@ scripts/test_all.sh</pre></div>
 <h2 id="s10">4.10　小結與自我測驗</h2>
 <p>裸機基線有兩個毛病：LED 被拖慢，以及漏接按鍵。第一個在這一步消失了。第二個還在，因為 <code>rtos</code> 韌體根本還沒接按鍵。下一步（Step 5）讓按鍵觸發中斷，再用 queue 把事件交給 task。</p>
 <details><summary>阻塞工作正在空轉時，為什麼 LED 還能準時切換？</summary><p>SysTick 中斷每 1 ms 發生一次，不管誰在執行。核心在中斷裡發現 LED 的 task 到期了，它的優先權比較高，於是換它上場。阻塞工作退回「就緒」，等 LED 做完再繼續。</p></details>
-<details><summary>把兩個 LED 的優先權改成 3 和 2，會有什麼不同？</summary><p>幾乎沒有。兩個同時到期時（例如 1,400 ms），LED 0 會先做，LED 1 晚幾微秒。它們每次都只做一下子，不會讓對方等久。</p></details>
+<details><summary>把兩個 LED 的優先權改成 3 和 2，會有什麼不同？</summary><p>兩個同時到期時（例如 1,400 ms），LED 0 一定先做。優先權相同時，誰先由核心排隊的順序決定，紀錄裡是 LED 1 先。在 QEMU 上只差幾微秒；在板子上，後做的要等前一個送完一行 UART，約 2 ms。</p></details>
 <details><summary>阻塞工作的優先權最高時，它自己會不會也用 xTaskDelayUntil() 等待？</summary><p>會。每 330 ms 做完 50 ms 就去等，所以其他 task 還有 280 ms 可以用。如果它永遠不等，LED、心跳都不會再動。</p></details>
 <details><summary>為什麼 event_assert() 不去拿 event_lock()？</summary><p>assert 可能就發生在別人拿著鎖、送到一半的時候。這時排程器已經停了，韌體也不打算再執行別的 task，去等只會永遠等不到。所以它直接送，必要時先補一個換行。</p></details>
 
