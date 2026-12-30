@@ -23,6 +23,12 @@ void board_idle(void);
 void board_led_set(enum board_led led, bool on);
 bool board_button_pressed(void);
 
+/* 打開 PA0 的中斷：從高變低（按下的方向）時進 EXTI0_IRQHandler()。
+ * priority 是 0～15，要在中斷裡呼叫 FreeRTOS 的話必須 >= 5。 */
+void board_button_irq_init(uint32_t priority);
+/* 只在 EXTI0_IRQHandler() 裡呼叫：清除中斷，回傳「這次真的是 PA0 從高變低」。 */
+bool board_button_irq_ack(void);
+
 /* 輪詢送出，送完最後一個字元進資料暫存器才返回。 */
 void board_uart_write(const char *data, size_t len);
 

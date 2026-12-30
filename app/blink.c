@@ -12,9 +12,15 @@
 
 struct blinker {
     enum board_led led;
-    uint32_t half_ms;   /* 多久切換一次，也就是閃爍週期的一半 */
-    uint32_t body_ms;   /* 對照組用：每一圈多花的時間 */
-    bool use_delay;     /* 對照組用：改用 vTaskDelay() */
+    volatile uint32_t half_ms; /* 多久切換一次，也就是閃爍週期的一半。別的 task 會改它 */
+    uint32_t body_ms;          /* 對照組用：每一圈多花的時間 */
+    bool use_delay;            /* 對照組用：改用 vTaskDelay() */
+};
+
+/* static：task 會一直讀它，不能放在 main() 的 stack 上。排程器啟動後，那塊記憶體就給中斷用了 */
+static struct blinker s_leds[] = {
+    {BOARD_LED_0, 200, LED0_BODY_MS, LED0_USE_VTASKDELAY},
+    {BOARD_LED_1, 700, 0, false},
 };
 
 static void blink_task(void *arg)
@@ -40,17 +46,25 @@ static void blink_task(void *arg)
     }
 }
 
+void blink_next_rate(void)
+{
+    struct blinker *b = &s_leds[0];
+    uint32_t half = b->half_ms == 200u ? 100u : 200u;
+
+    /* half_ms 只有這裡會寫，32 位元一次寫完，LED task 不會讀到一半新一半舊。
+     * 上鎖是為了讓「改掉」和「送出 RATE」之間沒有人插進來，紀錄的順序才等於實際發生的順序 */
+    event_lock();
+    b->half_ms = half;
+    event_emit("RATE", (const uint32_t[]){(uint32_t)b->led, half}, 2);
+    event_unlock();
+}
+
 void blink_start(void)
 {
-    /* static：task 會一直讀它，不能放在 main() 的 stack 上。排程器啟動後，那塊記憶體就給中斷用了 */
-    static const struct blinker leds[] = {
-        {BOARD_LED_0, 200, LED0_BODY_MS, LED0_USE_VTASKDELAY},
-        {BOARD_LED_1, 700, 0, false},
-    };
     static const char *const names[] = {"led0", "led1"};
 
     for (size_t i = 0; i < 2; i++) {
-        BaseType_t ok = xTaskCreate(blink_task, names[i], STACK_BYTES(1024), (void *)&leds[i], PRIO_BLINK, NULL);
+        BaseType_t ok = xTaskCreate(blink_task, names[i], STACK_BYTES(1024), &s_leds[i], PRIO_BLINK, NULL);
 
         configASSERT(ok == pdPASS);
     }

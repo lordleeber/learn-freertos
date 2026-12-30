@@ -6,12 +6,18 @@
 
 /* 數字越大越急，和中斷優先權的方向相反。能執行的 task 裡，永遠是最高的那個在執行。
  * 原則：每次只做一下子、但必須準時的放高；做很久、晚一點也沒關係的放低。 */
-#define PRIO_WORK  1 /* 阻塞工作，一次佔 50 ms。0 是核心自己的 idle task */
-#define PRIO_BEAT  2
-#define PRIO_BLINK 3 /* 兩個 LED */
+#define PRIO_WORK   1 /* 阻塞工作，一次佔 50 ms。0 是核心自己的 idle task */
+#define PRIO_BEAT   2
+#define PRIO_BUTTON 2 /* 處理按鍵事件 */
+#define PRIO_BLINK  3 /* 兩個 LED */
+/* 4 是核心的 timer task，見 FreeRTOSConfig.h 的 configTIMER_TASK_PRIORITY */
 
 void heartbeat_start(void); /* 每 500 ms 送一筆 BEAT */
 void blink_start(void);     /* LED 0 每 200 ms、LED 1 每 700 ms 切換一次 */
+void button_start(void);    /* 按鍵中斷、去彈跳，每次按下換一次 LED 0 的頻率 */
 void work_start(void);      /* 每 330 ms 佔住 CPU 50 ms */
+
+/* LED 0 的半週期在 200 與 100 ms 之間切換，並送出 RATE 事件。從下一次等待開始生效。 */
+void blink_next_rate(void);
 
 #endif

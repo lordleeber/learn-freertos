@@ -25,4 +25,19 @@
 #define LED0_USE_VTASKDELAY 0
 #endif
 
+/* 按鍵中斷的優先權（0 最急）。小於 5 就不能呼叫 FreeRTOS，核心會停在 assert */
+#ifndef BUTTON_IRQ_PRIO
+#define BUTTON_IRQ_PRIO 5
+#endif
+
+/* 0：中斷不管是哪一種邊緣都收下 */
+#ifndef BUTTON_IRQ_CHECK_PENDING
+#define BUTTON_IRQ_CHECK_PENDING 1
+#endif
+
+/* 按鍵的 queue 有幾格。平常只會用到 1～2 格 */
+#ifndef BUTTON_QUEUE_LEN
+#define BUTTON_QUEUE_LEN 8
+#endif
+
 #endif
