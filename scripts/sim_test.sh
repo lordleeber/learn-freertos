@@ -8,6 +8,7 @@
 # 環境變數（平常不必設）：
 #   SIM_FIRMWARE  要跑哪個 .bin，預設是裸機的 build/qemu/superloop.bin
 #   SIM_PRESSES   按幾次按鍵，預設 20
+#   SIM_FIRST_MS  第一次按下在第幾毫秒，預設 500。0 代表開機前就按著
 #   SIM_BOUNCE    1：按鍵加上抖動與雜訊
 #   SIM_INJECT    1：每個邊緣都從外部送進 PA0，觸發真正的中斷（superloop 用輪詢，不需要）
 #   SIM_TRACE     額外記進 qemu.log 的項目（QEMU -d 的名稱），例如 int 是每一次進中斷
@@ -61,7 +62,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-presses=(--seed 1 --count "${SIM_PRESSES:-20}" --json "$OUT/presses.json" --edges "$OUT/edges.json" --hex "$RUN/presses.hex")
+presses=(--seed 1 --count "${SIM_PRESSES:-20}" --start "${SIM_FIRST_MS:-500}" --json "$OUT/presses.json" --edges "$OUT/edges.json" --hex "$RUN/presses.hex")
 [[ ${SIM_BOUNCE:-0} == 0 ]] || presses+=(--bounce)
 python3 "$ROOT/scripts/presses.py" "${presses[@]}"
 UNTIL=${SIM_UNTIL_MS:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[-1][1] + 1000)' "$OUT/presses.json")}

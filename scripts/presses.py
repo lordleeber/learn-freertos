@@ -85,6 +85,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--count", type=int, default=20)
+    ap.add_argument("--start", type=int, default=500, help="第一次按下在第幾毫秒")
     ap.add_argument("--json", type=Path, required=True)
     ap.add_argument("--hex", type=Path, required=True)
     ap.add_argument("--edges", type=Path)
@@ -92,7 +93,7 @@ def main():
     a = ap.parse_args()
     if a.count < 1:
         ap.error("--count 至少要 1")
-    p = schedule(a.seed, a.count)
+    p = schedule(a.seed, a.count, start=a.start)
     q = pulses(p, a.seed, a.bounce)
     if len(q) > MAX_PULSES:
         ap.error(f"一共 {len(q)} 段，超過 board/qemu/port.c 的上限 {MAX_PULSES}，請減少 --count")

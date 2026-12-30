@@ -127,14 +127,16 @@
 <h3>先跑一次：把中斷的優先權調成 4</h3>
 <p>這支測試一次跑完這一章所有的對照組，後面幾節也會看它的輸出：</p>
 @@CMD checks@@
-@@OUT checks | 3 6 10 12 14 15@@
+@@OUT checks | 3 6 10 12 14 16 18 19@@
 <ol class="notes">
 <li><b class="mk">①</b> 沒有抖動：每一個邊緣都有下落。</li>
 <li><b class="mk">②</b> 有抖動與雜訊：進來的邊緣多了兩倍，按鍵還是剛好 100 次（5.6 節）。</li>
 <li><b class="mk">③</b> 中斷不檢查 <code>EXTI-&gt;PR</code>：放開也被當成按下的邊緣。注意上面兩行，按鍵次數<strong class="bad">看起來完全正確</strong>，因為去彈跳把錯誤蓋住了，只有中斷自己的計數看得出來。</li>
-<li><b class="mk">④</b> 故意把 queue 縮到 1 格：會丟，但丟了幾個說得清楚（5.5 節）。</li>
-<li><b class="mk">⑤</b> 優先權改成 4：第一次按下就停在核心的 <code>port.c</code> 第 888 行。</li>
-<li><b class="mk">⑥</b> 邊緣從外部送進來，每次跑的結果仍然逐字相同（5.7 節）。</li>
+<li><b class="mk">④</b> 讓阻塞工作比 button task 更急，逼它來不及收：queue 有 8 格，還是一個都沒丟。</li>
+<li><b class="mk">⑤</b> 同樣的情況，再把 queue 縮到 1 格：會丟，但丟了幾個說得清楚（5.5 節）。</li>
+<li><b class="mk">⑥</b> 開機前就按著：那個邊緣在中斷打開之前就過去了，所以開機時要主動取樣一次。</li>
+<li><b class="mk">⑦</b> 優先權改成 4：第一次按下就停在核心的 <code>port.c</code> 第 888 行。</li>
+<li><b class="mk">⑧</b> 邊緣從外部送進來，每次跑的結果仍然逐字相同（5.7 節）。</li>
 </ol>
 @@CODE app/button.c | /* 名稱由啟動檔的向量表規定 | } | EXTI0 中斷的全部內容 | board_button_irq_ack ; xQueueSendFromISR ; portYIELD_FROM_ISR@@
 <table>
@@ -160,7 +162,7 @@
 </table>
 </div>
 <h3>滿了怎麼辦：可以丟，但不能不說</h3>
-<p>5.4 節的 <code>tiny</code> 把 queue 縮成 1 格，再讓阻塞工作比 button task 更急，逼它來不及收。這時每一個邊緣都還是對得起來：</p>
+<p>5.4 節的 <code>busy</code> 和 <code>tiny</code> 都讓 button task 來不及收，差別只在 queue 有幾格。8 格時一個都沒丟，1 格時丟了 15 個，而且每一個都有下落：</p>
 <figure class="fig">
 <svg viewBox="0 0 900 150" role="img" aria-label="中斷收下 195 個邊緣，其中 180 個被 task 處理，15 個因為 queue 滿了而丟掉，兩者相加等於收下的數量">
 <text class="s-lbl" x="20" y="26">tiny：中斷收下的 195 個邊緣，照比例畫</text>
@@ -269,6 +271,7 @@ scripts/test_all.sh</pre></div>
 <div><h4>一按就停在 port.c 的 assert</h4><p><strong>原因</strong>：中斷的優先權數字小於 5。NVIC 的預設值是 0，忘了設定也會這樣。</p><p><strong>做法</strong>：<code>NVIC_SetPriority()</code> 設成 5～15。</p></div>
 <div><h4>中斷一直重複進來，task 全部停住</h4><p><strong>原因</strong>：沒有清除 <code>EXTI-&gt;PR</code>。這一條是照手冊寫的，沒有另外做實驗。</p><p><strong>做法</strong>：進中斷先清，而且是<strong>寫 1</strong> 清除。</p></div>
 <div><h4>按鍵次數對，就以為中斷也對</h4><p><strong>原因</strong>：去彈跳會把多餘的邊緣濾掉，順便蓋住了錯誤。</p><p><strong>做法</strong>：每一層各自計數，再互相核對。</p></div>
+<div><h4>開機時就按著，韌體卻不知道</h4><p><strong>原因</strong>：中斷只通知「變化」，不會告訴你「現在是什麼狀態」。打開中斷之前的變化，永遠不會補通知。</p><p><strong>做法</strong>：開機時自己先讀一次。我們自審時才發現漏了這個。</p></div>
 <div><h4>偶爾有一次按下完全沒反應</h4><p><strong>原因</strong>：timer task 決定「停止取樣」時被 button task 插隊，「開始」反而排在「停止」前面。這是推論，我們直接避開了。</p><p><strong>做法</strong>：timer task 的優先權要比 button task 高，<code>app/button.c</code> 在編譯時就檢查。</p></div>
 </div>
 

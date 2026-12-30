@@ -10,7 +10,7 @@
 #define PRIO_BEAT   2
 #define PRIO_BUTTON 2 /* 處理按鍵事件 */
 #define PRIO_BLINK  3 /* 兩個 LED */
-/* 4 是核心的 timer task，見 FreeRTOSConfig.h 的 configTIMER_TASK_PRIORITY */
+#define PRIO_TIMER  4 /* 核心的 timer task，要高於 PRIO_BUTTON，原因見 app/button.c */
 
 void heartbeat_start(void); /* 每 500 ms 送一筆 BEAT */
 void blink_start(void);     /* LED 0 每 200 ms、LED 1 每 700 ms 切換一次 */

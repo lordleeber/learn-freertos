@@ -174,17 +174,19 @@ heap 用掉 5,104 bytes（四個 task 加 idle），剩 11,280 bytes。
 |---|---|
 | ISR 不檢查 `EXTI->PR` | 收下的邊緣變成兩倍，判定抓得到。去彈跳擋住了，所以按鍵次數沒有多 |
 | EXTI0 優先權改成 4 | 停在 `port.c:888`（`ucCurrentPriority >= ucMaxSysCallPriority`） |
-| queue 只有 1 格，處理的 task 又被 50 ms 的工作擋住 | 收下 195 個，丟掉 15 個，處理 180 個，數字對得起來而且有回報 |
+| 阻塞工作比 button task 急，它常被擋住 50 ms | queue 有 8 格，收下 195 個、處理 195 個，沒有丟 |
+| 同上，再把 queue 縮成 1 格 | 收下 195 個，丟掉 15 個，處理 180 個，數字對得起來而且有回報 |
+| 開機前就按著（沒有邊緣，不會進中斷） | 認得出來 |
 | 同一個韌體跑兩次 | UART 輸出逐字相同（1,106 行） |
 
 LED 0 每次按下就在 200 與 100 ms 之間切換，300 次切換全部準時；心跳與 LED 1 不受影響。`superloop` 的 UART 輸出和前面各步逐字相同。
 
 | 韌體大小 | flash | SRAM |
 |---|---|---|
-| `qemu` 的 `rtos` | 10,556 bytes | 18,848 bytes |
-| `blackpill` 的 `rtos`（只編譯，沒有執行） | 10,496 bytes | 18,848 bytes |
+| `qemu` 的 `rtos` | 10,652 bytes | 18,848 bytes |
+| `blackpill` 的 `rtos`（只編譯，沒有執行） | 10,592 bytes | 18,848 bytes |
 
-flash 比 Step 4 多 4,168 bytes，主要是核心的 queue 與 software timer。heap 用掉 7,656 bytes，剩 8,728 bytes。
+flash 比 Step 4 多 4,264 bytes，主要是核心的 queue 與 software timer。heap 用掉 7,656 bytes，剩 8,728 bytes。
 
 **對照方法與容差**
 
@@ -198,3 +200,5 @@ flash 比 Step 4 多 4,168 bytes，主要是核心的 queue 與 software timer�
 - 原本以為 QEMU 的計時器和真的一樣，`CNT` 數到 `ARR` 會歸零。實測並讀了模型的原始碼：它一直往上數，寫 `ARR` 則是「從現在起再過這麼多」。
 - 原本以為拿掉 `EXTI->PR` 的檢查，按鍵就會多算。實際上去彈跳把它蓋掉了，次數完全正確。所以驗收要看 ISR 自己的計數，只看最後的按鍵次數會漏掉這個錯誤。
 - 認出按下的時間有時多 1～2 ms。原因是注入的那一刻若 CPU 正在睡，QEMU 恢復時會直接跳到下一個 tick。
+- 原本以為有了中斷就不必再輪詢。自審時發現：開機前就按著的話，邊緣早已過去，永遠不會有中斷，韌體會一直以為沒有按。改成開機時先取樣一次。
+- 原本的 `EXTI` 回報只有四個數字。自審時指出：板子送一行 UART 要 1 ms 以上，送到一半又來一個邊緣，就會看起來像弄丟一個。QEMU 送字不花時間，看不出來。改成同一時刻一起讀，並多報「還在排隊」的數量。

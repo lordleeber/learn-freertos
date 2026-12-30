@@ -19,7 +19,7 @@ NUMBER = object()
 ARGS = {
     "BOOT": (None, None, None), "LED": (("0", "1"), ON_OFF), "BTN": (ON_OFF,), "WORK": (ON_OFF,),
     "BEAT": (NUMBER,), "ASSERT": (None, NUMBER), "FPU": (("0", "1"), NUMBER, NUMBER, NUMBER),
-    "RACE": (("0", "1"), NUMBER), "RATE": (("0",), NUMBER), "EXTI": (NUMBER, NUMBER, NUMBER, NUMBER),
+    "RACE": (("0", "1"), NUMBER), "RATE": (("0",), NUMBER), "EXTI": (NUMBER, NUMBER, NUMBER, NUMBER, NUMBER),
 }
 
 LINE_RE = re.compile(r"\$(\d+),(\d+),([A-Z]+)((?:,[^$,*]*)*)\*([0-9A-F]{2})", re.ASCII)
@@ -56,7 +56,7 @@ class Result:
     beat_intervals: list = field(default_factory=list)
     fpu: dict = field(default_factory=dict)
     race: dict = field(default_factory=dict)
-    exti: tuple = None  # 最後一次回報的（收下, 略過, 丟掉, 處理）
+    exti: tuple = None  # 最後一次回報的（收下, 略過, 丟掉, 處理, 還在排隊）
     led_writes: list = None  # 模擬器記下的 LED 暫存器寫入 [(編號, 亮不亮)]，不含開機那兩次
     led_expected: dict = field(default_factory=dict)  # 編號 -> 應該切換幾次
     led_counts: dict = field(default_factory=dict)  # 編號 -> (紀錄裡的切換次數, 暫存器寫入次數, 最多晚幾 ms)
@@ -254,9 +254,9 @@ def _check_led_schedule(res, half_ms, late_in_work, count_ms):
                               f"第一次是第 {n} 次：應在 {d} ms，實際 {t} ms（晚 {t - d} ms）")
 
 
-def _check_rates(res):
+def _check_rates(res, first_half):
     """每次有效按下，LED 0 都要換一次頻率；沒按就不能換。"""
-    waiting, half = False, None
+    waiting, half = False, str(first_half)
     for r in res.records:
         if r.evt == "BTN" and r.args == ("1",):
             if waiting:
@@ -279,13 +279,15 @@ def _check_exti(res, edges, expect_drops):
         res.errors.append("沒有收到任何 EXTI 回報")
         return
     for r in reports:
-        accepted, ignored, dropped, handled = map(int, r.args)
+        accepted, ignored, dropped, handled, waiting = map(int, r.args)
         sent = [level for us, level in edges if us < r.ms * 1000]
         if (accepted, ignored) != (sent.count(0), sent.count(1)):
             res.errors.append(f"{r.ms} ms 時，ISR 說收下 {accepted} 個、略過 {ignored} 個邊緣，"
                               f"實際送出的是下降 {sent.count(0)} 個、上升 {sent.count(1)} 個")
-        if handled + dropped != accepted:
-            res.errors.append(f"{r.ms} ms 時對不起來：收下 {accepted} 個，處理 {handled} 個，丟掉 {dropped} 個")
+        # 排隊中的也可能是 PRESS／RELEASE，所以它只是上限
+        if not 0 <= accepted - handled - dropped <= waiting:
+            res.errors.append(f"{r.ms} ms 時對不起來：收下 {accepted} 個，處理 {handled} 個，"
+                              f"丟掉 {dropped} 個，還在排隊的最多 {waiting} 個")
     res.exti = tuple(map(int, reports[-1].args))
     if res.exti[2] and not expect_drops:
         res.errors.append(f"queue 滿了，丟掉 {res.exti[2]} 個邊緣")
@@ -369,7 +371,7 @@ def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=No
     if gpio is not None:
         _check_gpio(res, gpio)
     if led_ms is not None:  # 裸機版的按鍵不會換頻率，它也不用這一項
-        _check_rates(res)
+        _check_rates(res, led_ms[0])
         _check_led_schedule(res, led_ms, late_in_work, count_ms)
     return res
 
@@ -392,7 +394,8 @@ def summary(res):
     if res.pressed:
         out.append(f"按鍵 {res.pressed} 次，收到 {res.received} 次，漏接 {len(res.missed)} 次 {res.missed or ''}".rstrip())
     if res.exti:
-        out.append("EXTI：收下 {} 個邊緣，略過 {} 個，queue 滿丟掉 {} 個，處理 {} 個".format(*res.exti))
+        out.append("EXTI：收下 {} 個邊緣，略過 {} 個，queue 滿丟掉 {} 個，處理 {} 個".format(*res.exti)
+                   + (f"，還在排隊 {res.exti[4]} 個" if res.exti[4] else ""))
     return out
 
 

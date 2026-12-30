@@ -295,6 +295,7 @@ class LedRate(unittest.TestCase):
     def test_every_press_must_change_the_rate(self):
         steady = [(t, "LED", 0, i % 2) for i, t in enumerate(range(200, 801, 200), 1)]
         for extra in ([(250, "BTN", 1), (270, "BTN", 0)],  # 按了沒換
+                      [(250, "BTN", 1), (250, "RATE", 0, 200), (270, "BTN", 0)],  # 說換了，其實還是 200
                       [(250, "RATE", 0, 200)],  # 沒按卻換，而且值沒有變
                       ):
             with self.subTest(extra):
@@ -314,23 +315,28 @@ class Exti(unittest.TestCase):
                         edges=Exti.EDGES, **kw)
 
     def test_counts_match_the_edges_so_far(self):
-        r = self.run_(2, 2, 0, 2)
-        self.assertEqual((r.errors, r.exti), ([], (2, 2, 0, 2)))
+        r = self.run_(2, 2, 0, 2, 0)
+        self.assertEqual((r.errors, r.exti), ([], (2, 2, 0, 2, 0)))
 
     def test_wrong_direction_counted_as_a_press_fails(self):
-        self.assertTrue(any("邊緣" in e for e in self.run_(4, 0, 0, 4).errors))
+        self.assertTrue(any("邊緣" in e for e in self.run_(4, 0, 0, 4, 0).errors))
 
     def test_missing_edge_fails(self):
-        self.assertTrue(any("邊緣" in e for e in self.run_(1, 2, 0, 1).errors))
+        self.assertTrue(any("邊緣" in e for e in self.run_(1, 2, 0, 1, 0).errors))
 
     def test_dropped_messages_fail_unless_expected(self):
-        self.assertTrue(any("queue" in e for e in self.run_(2, 2, 1, 1).errors))
-        self.assertEqual(self.run_(2, 2, 1, 1, expect_drops=True).errors, [])
-        self.assertTrue(any("queue" in e for e in self.run_(2, 2, 0, 2, expect_drops=True).errors))
+        self.assertTrue(any("queue" in e for e in self.run_(2, 2, 1, 1, 0).errors))
+        self.assertEqual(self.run_(2, 2, 1, 1, 0, expect_drops=True).errors, [])
+        self.assertTrue(any("queue" in e for e in self.run_(2, 2, 0, 2, 0, expect_drops=True).errors))
 
     def test_silently_lost_message_fails(self):
         # 收下 2 個、處理 1 個、又說沒有丟掉
-        self.assertTrue(any("對不起來" in e for e in self.run_(2, 2, 0, 1).errors))
+        self.assertTrue(any("對不起來" in e for e in self.run_(2, 2, 0, 1, 0).errors))
+
+    def test_edge_still_waiting_in_the_queue_is_not_lost(self):
+        # 送 BTN 的時候又來一個邊緣：收下了、還沒處理，但看得到它在 queue 裡
+        self.assertEqual(self.run_(2, 2, 0, 1, 1).errors, [])
+        self.assertTrue(any("對不起來" in e for e in self.run_(2, 2, 0, 3, 1).errors))
 
     def test_no_report_at_all_fails(self):
         lines = log(BOOT, (600, "BEAT", 0))

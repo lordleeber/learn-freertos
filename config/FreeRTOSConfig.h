@@ -6,6 +6,7 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
+#include "app_tasks.h"
 #include "board.h"
 #include "rtos_assert.h"
 #include "stack_bytes.h"
@@ -29,7 +30,7 @@
 /* ---- software timer：由核心自己的一個 task 依時間呼叫我們的函式 ---- */
 
 #define configUSE_TIMERS 1 /* 按鍵去彈跳用 */
-#define configTIMER_TASK_PRIORITY 4 /* 要高於 PRIO_BUTTON，原因見 app/button.c */
+#define configTIMER_TASK_PRIORITY PRIO_TIMER /* 和其他 task 的優先權放在一起，見 app_tasks.h */
 #define configTIMER_QUEUE_LENGTH 8 /* 開始、停止這些命令也是用 queue 傳給 timer task 的 */
 #define configTIMER_TASK_STACK_DEPTH STACK_BYTES(1024) /* 我們的 on_sample() 就在這個 stack 上執行 */
 

@@ -32,7 +32,7 @@ enum button_msg {
 static QueueHandle_t s_queue;
 static TimerHandle_t s_sampler;
 
-/* 只有中斷會寫、只有 button task 會讀，32 位元一次讀完，所以不必保護 */
+/* 只有中斷會寫，button task 在 report_counts() 裡讀 */
 static volatile uint32_t s_accepted; /* 收下的邊緣 */
 static volatile uint32_t s_ignored;  /* 進了中斷，但不是我們要的邊緣 */
 static volatile uint32_t s_dropped;  /* 收下了，但 queue 滿了放不進去 */
@@ -77,6 +77,22 @@ static void on_sample(TimerHandle_t timer)
     }
 }
 
+static void report_counts(uint32_t handled)
+{
+    uint32_t counts[5];
+
+    /* 五個數字要是同一個時刻的，否則讀到一半又來一個邊緣，就會看起來像弄丟了一個。
+     * critical section 會擋住 EXTI0，因為它的優先權數字是 5 */
+    taskENTER_CRITICAL();
+    counts[0] = s_accepted;
+    counts[1] = s_ignored;
+    counts[2] = s_dropped;
+    counts[3] = handled;
+    counts[4] = uxQueueMessagesWaiting(s_queue); /* 收下了，還沒輪到處理 */
+    taskEXIT_CRITICAL();
+    event_emit("EXTI", counts, 5);
+}
+
 static void button_task(void *arg)
 {
     uint32_t handled = 0; /* 處理掉幾個邊緣。加上丟掉的，要等於收下的 */
@@ -98,7 +114,7 @@ static void button_task(void *arg)
             break;
         case MSG_RELEASE:
             event_emit("BTN", (const uint32_t[]){0}, 1);
-            event_emit("EXTI", (const uint32_t[]){s_accepted, s_ignored, s_dropped, handled}, 4);
+            report_counts(handled);
             break;
         default:
             configASSERT(pdFALSE);
@@ -115,6 +131,11 @@ void button_start(void)
     s_sampler = xTimerCreate("sample", pdMS_TO_TICKS(SAMPLE_PERIOD_MS), pdTRUE, NULL, on_sample);
     configASSERT(s_sampler != NULL);
     ok = xTaskCreate(button_task, "button", STACK_BYTES(1024), NULL, PRIO_BUTTON, NULL);
+    configASSERT(ok == pdPASS);
+
+    /* 開機時可能已經按著了。那個邊緣早就過去，不會有中斷來通知，所以先取樣一次看看；
+     * 沒有按的話，timer 取樣一次就會自己停。命令先排著，排程器啟動後才執行 */
+    ok = xTimerStart(s_sampler, 0);
     configASSERT(ok == pdPASS);
 
     /* 最後才打開中斷：它一進來就會用到上面的 queue。
