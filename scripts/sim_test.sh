@@ -3,7 +3,8 @@
 #
 # 用法：scripts/sim_test.sh [輸出目錄]        預設 build/sim
 #
-# 環境變數（給測試腳本用，平常不必設）：
+# 環境變數（平常不必設）：
+#   SIM_PRESSES   按幾次按鍵，預設 20
 #   SIM_LIMIT_S   最多跑幾秒（真實時間），預設 60
 #   SIM_UNTIL_MS  跑到模擬時間的第幾毫秒，預設是最後一次按鍵之後 1 秒
 #
@@ -50,7 +51,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-python3 "$ROOT/scripts/presses.py" --seed 1 --count 20 --json "$OUT/presses.json" --hex "$RUN/presses.hex"
+python3 "$ROOT/scripts/presses.py" --seed 1 --count "${SIM_PRESSES:-20}" --json "$OUT/presses.json" --hex "$RUN/presses.hex"
 UNTIL=${SIM_UNTIL_MS:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[-1][1] + 1000)' "$OUT/presses.json")}
 rm -f "$OUT/uart.log" "$OUT/qemu.log"
 mkfifo "$RUN/uart"
