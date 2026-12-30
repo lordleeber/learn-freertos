@@ -24,7 +24,7 @@ static StreamBufferHandle_t s_rx;
 /* 只有中斷會寫 */
 static volatile uint32_t s_received; /* 從 UART 拿到幾個字，含丟掉的 */
 static volatile uint32_t s_dropped;  /* 其中幾個放不進 stream buffer */
-static volatile uint32_t s_overruns; /* 硬體說它自己漏掉過幾次 */
+static volatile uint32_t s_errors;   /* 硬體說它漏掉或收壞過幾次 */
 
 /* 名稱由啟動檔的向量表規定。每收到一個字進來一次 */
 void USART1_IRQHandler(void);
@@ -33,10 +33,10 @@ void USART1_IRQHandler(void)
 {
     static bool gap; /* 前面掉過字，還沒在 stream buffer 裡做記號 */
     BaseType_t woken = pdFALSE;
-    bool overrun;
+    bool error;
     char pair[2] = {CMDLINE_GAP, 0};
 
-    if (board_uart_get(&pair[1], &overrun)) {
+    if (board_uart_get(&pair[1], &error)) {
         /* 掉過字的話，記號要排在這個字前面。沒有記號，"led 2" 和後面的 "50" 會接成一條沒有人送過的命令 */
         size_t first = gap && RX_MARK_GAP ? 0u : 1u;
         size_t n = sizeof pair - first;
@@ -50,8 +50,8 @@ void USART1_IRQHandler(void)
             gap = true;
         }
     }
-    if (overrun) { /* 漏掉的字排在剛剛那個字的後面 */
-        s_overruns++;
+    if (error) { /* 不見的字排在剛剛那個字的後面 */
+        s_errors++;
         gap = true;
     }
     portYIELD_FROM_ISR(woken);
@@ -140,7 +140,7 @@ void command_report(void)
     taskENTER_CRITICAL(); /* 三個數字要是同一個時刻的 */
     now[0] = s_received;
     now[1] = s_dropped;
-    now[2] = s_overruns;
+    now[2] = s_errors;
     taskEXIT_CRITICAL();
     if (now[0] != last[0] || now[1] != last[1] || now[2] != last[2]) {
         event_emit("RX", now, 3);

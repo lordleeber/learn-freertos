@@ -163,17 +163,20 @@ void board_uart_rx_init(uint32_t priority)
     NVIC_EnableIRQ(USART1_IRQn);
 }
 
-bool board_uart_get(char *c, bool *overrun)
+bool board_uart_get(char *c, bool *error)
 {
     uint32_t sr = USART1->SR;
+    /* FE：該是停止位元的地方不是高電位。NE：取樣時忽高忽低。多半是雜訊或速度不合，讀到的字不能信。
+     * QEMU 不會設定這三個旗標，所以這幾行只在板子上才會走到 */
+    bool damaged = (sr & (USART_SR_FE | USART_SR_NE)) != 0u;
 
-    *overrun = (sr & USART_SR_ORE) != 0u;
-    if ((sr & (USART_SR_RXNE | USART_SR_ORE)) == 0u) {
+    *error = damaged || (sr & USART_SR_ORE) != 0u;
+    if ((sr & USART_SR_RXNE) == 0u && !*error) {
         return false;
     }
-    /* 先讀 SR 再讀 DR，硬體才會把這兩個旗標清掉。不清的話，中斷一結束又會馬上再進來 */
+    /* 先讀 SR 再讀 DR，硬體才會把這些旗標清掉。不清的話，中斷一結束又會馬上再進來 */
     *c = (char)(USART1->DR & 0xFFu);
-    return (sr & USART_SR_RXNE) != 0u;
+    return (sr & USART_SR_RXNE) != 0u && !damaged;
 }
 
 void board_uart_write(const char *data, size_t len)

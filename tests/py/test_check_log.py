@@ -316,6 +316,14 @@ class LedRate(unittest.TestCase):
         # 同一個值再設一次：不送 RATE，只有回應
         same = [(450, "RSP", 1, "OK", "led", 300)]
         self.assertEqual(self.run_(*sorted([*steady, *ok, *same], key=lambda e: e[0])).errors, [])
+        # 按下和 led 命令撞在一起，值又剛好相同：RATE 可能是按鍵造成的，也可能是命令造成的，兩種都合理
+        press, up = (250, "BTN", 1), (270, "BTN", 0)
+        for events, half in (([press, (250, "RATE", 0, 100), (250, "RSP", 0, "OK", "led", 100), up], 100),
+                             ([press, (250, "RATE", 0, 100), (250, "RSP", 0, "OK", "led", 100), (251, "RATE", 0, 200), up], 200)):
+            with self.subTest(half):
+                led = [(200, "LED", 0, 1)] + [(t, "LED", 0, i % 2) for i, t in enumerate(range(400, 801, half))]
+                r = self.run_(*sorted([*led, *events, self.LED1], key=lambda e: e[0]))
+                self.assertEqual(r.errors, [])
         for name, extra in {"說好了卻沒換": [(250, "RSP", 0, "OK", "led", 300)],
                             "換成別的值": [(250, "RATE", 0, 300), (250, "RSP", 0, "OK", "led", 250)],
                             "中間隔著別的事件": [(250, "RATE", 0, 300), (250, "BEAT", 0), (250, "RSP", 0, "OK", "led", 300)],

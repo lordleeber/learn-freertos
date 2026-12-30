@@ -77,7 +77,7 @@ class Result:
     got: int = 0
     commands: int = 0  # PC 送了幾條命令（空行不算）
     replies: int = 0  # 收到幾個回應
-    rx: tuple = None  # 最後一次回報的（收到, 丟掉, 硬體漏掉）
+    rx: tuple = None  # 最後一次回報的（收到, 丟掉, 硬體漏掉或收壞）
     exti: tuple = None  # 最後一次回報的（收下, 略過, 丟掉, 處理, 還在排隊）
     led_writes: list = None  # 模擬器記下的 LED 暫存器寫入 [(編號, 亮不亮)]，不含開機那兩次
     led_expected: dict = field(default_factory=dict)  # 編號 -> 應該切換幾次
@@ -283,22 +283,25 @@ def _check_led_schedule(res, half_ms, late_in_work, count_ms):
 def _check_rates(res, first_half):
     """每次有效按下，LED 0 都要換一次頻率。沒按就不能換，除非是 led 命令：它的回應一定緊接在 RATE 後面。"""
     waiting, half = False, str(first_half)
+    shared = False  # 上一次的 RATE 算在按鍵頭上，但也可能其實是命令造成的
     for r, after in zip(res.records, [*res.records[1:], None]):
         if r.evt == "RSP" and r.args[1:3] == ("OK", "led") and r.args[3] != half:
             res.errors.append(f"led 命令說換好了，LED 頻率卻還是 {half}：{r}")
         if r.evt == "RATE" and after and after.evt == "RSP" and after.args[1:] == ("OK", "led", r.args[1]):
-            half = r.args[1]
+            # 按下剛好也要換成這個值的話，分不出是誰換的：命令要的值和目前一樣時，它不會送 RATE
+            shared = waiting and r.args[1] == ("100" if half == "200" else "200")
+            waiting, half = waiting and not shared, r.args[1]
             continue
         if r.evt == "BTN" and r.args == ("1",):
             if waiting:
                 res.errors.append(f"按下之後沒有換 LED 頻率（{r.ms} ms 之前那一次）")
-            waiting = True
+            waiting, shared = True, False
         elif r.evt == "RATE":
-            if not waiting:
+            if not waiting and not shared:
                 res.errors.append(f"沒有按下卻換了 LED 頻率：{r}")
             elif r.args[1] == half:
                 res.errors.append(f"LED 頻率沒有真的改變：{r}")
-            waiting, half = False, r.args[1]
+            waiting, shared, half = False, False, r.args[1]
     if waiting:
         res.errors.append("最後一次按下之後沒有換 LED 頻率")
 
@@ -370,15 +373,15 @@ def _check_commands(res, sent, expect_lost):
     if not res.rx:
         res.errors.append("沒有收到任何 RX 回報")
         return
-    received, dropped, overruns = res.rx
+    received, dropped, hw_errors = res.rx
     total = sum(len(text.encode("latin-1")) for text, _ in sent)
-    if received != total and not overruns:  # 硬體漏掉的字，韌體不知道有幾個
+    if received != total and not hw_errors:  # 硬體漏掉的字，韌體不知道有幾個
         res.errors.append(f"PC 送了 {total} bytes，韌體說收到 {received} bytes")
-    if overruns and not expect_lost:
-        res.errors.append(f"硬體漏掉過 {overruns} 次，中斷來不及收")
+    if hw_errors and not expect_lost:
+        res.errors.append(f"硬體漏掉或收壞過 {hw_errors} 次")
     if dropped and not expect_lost:
         res.errors.append(f"stream buffer 滿了，丟掉 {dropped} bytes")
-    if expect_lost and not dropped + overruns:
+    if expect_lost and not dropped + hw_errors:
         res.errors.append("這次應該要送到來不及收，卻一個字都沒丟，等於沒測到")
 
 
@@ -622,7 +625,7 @@ def summary(res):
     if res.commands:
         out.append(f"命令 {res.commands} 條，回應 {res.replies} 個")
     if res.rx:
-        out.append("UART 收到 {} bytes，stream buffer 滿丟掉 {} bytes，硬體漏掉 {} 次".format(*res.rx))
+        out.append("UART 收到 {} bytes，stream buffer 滿丟掉 {} bytes，硬體漏掉或收壞 {} 次".format(*res.rx))
     if res.exti:
         out.append("EXTI：收下 {} 個邊緣，略過 {} 個，queue 滿丟掉 {} 個，處理 {} 個".format(*res.exti)
                    + (f"，還在排隊 {res.exti[4]} 個" if res.exti[4] else ""))

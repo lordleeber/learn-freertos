@@ -33,7 +33,7 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - 有送命令的測試，毫秒數每次不同，只比內容與順序；沒有送命令的仍然要逐字相同。
 - 保護共用的東西用 mutex，不用 binary semaphore；binary semaphore 只用來通知。
 - 韌體 `inversion`（`app/inversion.c`）是優先權反轉的實驗，和 `rtos` 分開，Step 9 要在板子上跑。
-- task 的優先權集中在 `app/app_tasks.h`；對照組的開關集中在 `app/experiment.h`，預設值就是主程式，測試用 `EXTRA_DEFINES` 一次改一個。
+- task 的優先權集中在 `app/app_tasks.h`；對照組的開關集中在 `app/experiment.h`，預設值就是主程式，測試用 `EXTRA_DEFINES` 改。要比較的兩組之間只能差一個；兩組共同的壓力條件（例如把 queue 縮小、把處理的人擋住）可以有好幾個。
 - 出事一律走 `app/fault.c`，直接輪詢 UART，不能用 queue、不能等鎖。`app/fault_trigger.c` 只給測試用。
 - 一個函式的區域變數不能超過 128 bytes（`board/stack_guard.h` 的護欄大小），編譯時會擋。大的陣列用 `static`。
 - 改 UART 格式時，先改 `docs/protocol.md` 和測試，再改 `app/proto.c` 與 `scripts/check_log.py`。

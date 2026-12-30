@@ -38,7 +38,7 @@ static void status_task(void *arg)
         UBaseType_t n;
 
         wait_for_turn(&due);
-        log_wait_room(); /* stat 命令可能連續來好幾次 */
+        log_wait_room();
         event_lock(); /* 抄狀態和記下時間要一起做完，否則中間換過 task，兩個時間就對不上 */
         /* 把所有 task 的狀態一次抄下來，期間核心不換 task，所以數字是同一個時刻的 */
         n = uxTaskGetSystemState(tasks, MAX_TASKS, &total);
@@ -57,6 +57,9 @@ static void status_task(void *arg)
             uint32_t used = (uint32_t)t->ulRunTimeCounter;
 
             configASSERT(t->xTaskNumber <= MAX_TASKS);
+            /* 每一行都等，不是只在開頭等一次：回報有三、四百 bytes，做到一半可能插進一條 help。
+             * 數字早就抄好了，晚一點送也不會變 */
+            log_wait_room();
             event_task(t->pcTaskName, untouched > cost ? untouched - cost : 0u,
                        used - before[t->xTaskNumber]);
             before[t->xTaskNumber] = used;

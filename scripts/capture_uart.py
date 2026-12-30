@@ -90,7 +90,7 @@ class Sender:
 
     def gave_up(self):
         """已經送出去，卻等太久沒有回應。"""
-        return self.booted and self.done_ms is None and time.monotonic() - self.last > self.patience
+        return bool(self.waiting) and self.done_ms is None and time.monotonic() - self.last > self.patience
 
     def write(self):
         n = os.write(self.fd, self.out[:select.PIPE_BUF])  # select 只保證寫得進這麼多
@@ -107,8 +107,10 @@ def capture(fd, out, until_ms, sender=None):
                               AFTER_HALT_S if halted else 0.05 if sender else None)
         if ready[1]:
             sender.write()
+        if sender and sender.gave_up():  # 少了回應，LED 和心跳還是會一直來，所以每一圈都要看
+            return 0
         if not ready[0]:
-            if halted or (sender and sender.gave_up()):
+            if halted:
                 return 0
             continue
         chunk = os.read(fd, 65536)

@@ -149,6 +149,26 @@ class Send(unittest.TestCase):
         self.uart.write(b"$4,100,LED,0,1*00\n")
         self.sent(b"\nx\n")
 
+    def test_no_answer_ends_the_capture_even_if_other_events_keep_coming(self):
+        # 真的韌體不會安靜：少了一個回應，LED 和心跳還是一直送
+        p = self.start("--patience", "0.3")
+        self.uart.write(b"$0,0,BOOT,x,1,1*00\n")
+        end = time.monotonic() + 3
+        while p.poll() is None and time.monotonic() < end:
+            self.uart.write(b"$1,5,LED,0,1*00\n")
+            time.sleep(0.01)
+        self.assertEqual(p.poll(), 0)
+
+    def test_waiting_for_the_pace_is_not_giving_up(self):
+        p = self.start("--patience", "0.2", "--pace-ms", "50")
+        self.uart.write(b"$0,0,BOOT,x,1,1*00\n$1,50,LED,0,1*00\n")
+        self.sent(b"led 250\n")
+        self.uart.write(b"$2,51,RSP,0,OK,led,250*00\n")
+        time.sleep(0.5)  # 該回的都回了，只是韌體的時間還沒走到下一條
+        self.assertIsNone(p.poll())
+        self.uart.write(b"$3,100,LED,0,0*00\n")
+        self.sent(b"\nx\n")
+
     def test_no_answer_ends_the_capture_so_it_can_be_judged(self):
         p = self.start("--window", "1", "--patience", "0.3")  # 一條命令就超過也要送得出去
         self.uart.write(b"$0,0,BOOT,x,1,1*00\n")

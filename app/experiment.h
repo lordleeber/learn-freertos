@@ -97,7 +97,7 @@
 #define RX_MARK_GAP 1
 #endif
 
-/* 事件的緩衝區，要是 2 的次方。狀態回報一次約 300 bytes，加上別人的事件還有很多餘裕 */
+/* 事件的緩衝區，要是 2 的次方。不急的人只用前四分之一（log_wait_room()），其餘留給要準時的 task */
 #ifndef LOG_BUF_BYTES
 #define LOG_BUF_BYTES 1024
 #endif
