@@ -154,7 +154,7 @@ heap 用掉 5,104 bytes（四個 task 加 idle），剩 11,280 bytes。
 ## Step 5：按鍵走中斷、queue、task（QEMU）
 
 - 日期：2026-12-30
-- 韌體：commit `7da658aa`，`qemu` 版，GCC 15.2.1、`-O2`，核心 V11.3.4
+- 韌體：commit `ac551af3`，`qemu` 版，GCC 15.2.1、`-O2`，核心 V11.3.4
 - 環境：和 Step 1 相同。按鍵邊緣由 `scripts/inject_edges.py` 從模擬器外部送進 PA0
 - 重跑方法：`scripts/button_test.sh`（`SIM_BOUNCE=0` 關掉抖動）；全部情境 `tests/sh/test_button.sh`
 
