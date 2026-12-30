@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>第 5 步：讓按鍵自己來敲門</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+TC:wght@400;500;700&amp;display=swap">
+<style>
+/* 全書共用的樣式。只做暗色：黑色電路板、鍍金焊盤、藍色 LED。
+   顏色＝誰在執行，每一章都一樣：
+     --app 我們寫的程式   --ker FreeRTOS 核心   --hw 硬體   --pc 電腦端（腳本、QEMU） */
+:root {
+  color-scheme: dark;
+  --bg: #0f1113; --panel: #171a1d; --panel-2: #1e2226; --line: #2f353b;
+  --fg: #dfe4e8; --muted: #9aa4ad; --strong: #f5f7f8;
+  --app: #7fd1a0; --ker: #6cb6ff; --hw: #dfb765; --pc: #c9a7ff;
+  --ok: #7fd1a0; --bad: #ff8a80; --term: #f0d58c;
+  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "WenQuanYi Zen Hei", sans-serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16.5px/1.8 var(--sans); }
+.page { max-width: 67.5rem; margin: 0 auto; padding: 1.25rem; }
+a { color: var(--ker); }
+h1 { margin: .3rem 0 .8rem; font-size: 2.4rem; line-height: 1.25; color: var(--strong); }
+h2 { margin: 4rem 0 1rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: 1.65rem; line-height: 1.4; color: var(--strong); }
+h3 { margin: 2.2rem 0 .7rem; font-size: 1.18rem; line-height: 1.5; color: var(--strong); }
+p, ul, ol { margin: 0 0 1rem; }
+li { margin-bottom: .35rem; }
+strong { color: var(--strong); }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .term { color: var(--term); }
+code, pre { font-family: var(--mono); font-variant-ligatures: none; }
+code { font-size: .87em; background: var(--panel-2); padding: .1em .35em; border-radius: 4px; }
+pre { margin: 0; overflow-x: auto; font-size: .84rem; line-height: 1.65; }
+
+/* 導覽列與章首 */
+nav.chap { display: flex; gap: 1.5rem; padding: .6rem 0; font-size: .92rem; }
+nav.chap .next { margin-left: auto; }
+nav.chap .off { color: var(--muted); }
+.badge { display: inline-block; padding: .1rem .7rem; border-radius: 4px; background: var(--hw); color: #17120a; font-weight: 700; }
+.lead { font-size: 1.12rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.legend li { margin: 0; }
+.legend li::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; border-radius: 2px; background: var(--c); }
+
+/* 表格、卡片、說明框 */
+table { width: 100%; margin: 0 0 1.4rem; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: .55rem .8rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; background: var(--panel); }
+td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.new { color: var(--app); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin: 0 0 1.4rem; }
+.cards > div, .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.cards h4, .box h4 { margin: 0 0 .5rem; font-size: 1.03rem; color: var(--strong); }
+.cards > div > :last-child, .box > :last-child { margin-bottom: 0; }
+.box { margin: 0 0 1.4rem; }
+.box table { margin-top: .6rem; }
+
+/* 指令、輸出、節錄：三種要一眼分得出來 */
+.cmd, .out, figure { margin: 0 0 1.4rem; }
+.cmd > p, .out > p, .code > .cap { margin: 0; padding: .35rem .9rem; font-size: .84rem; color: var(--muted); }
+.cmd { background: #14211a; border-left: 4px solid var(--app); border-radius: 0 8px 8px 0; }
+.cmd > p { color: var(--app); }
+.cmd pre { padding: 0 .9rem .8rem; }
+.out { background: #0a0b0c; border: 1px solid var(--line); border-radius: 8px; }
+.out pre { padding: 0 .9rem .8rem; color: #c4ccd3; }
+.mk { color: var(--term); font-weight: 400; }
+ol.notes { list-style: none; padding: 0; }
+.code { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.code > .cap { background: var(--panel-2); }
+.code > .cap b { color: var(--fg); font-family: var(--mono); font-weight: 500; margin-right: .6em; }
+.code pre { padding: .6rem 0; }
+.ln { display: block; padding: 0 .9rem 0 4.2rem; min-height: 1.65em; min-width: max-content; }
+.ln::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-left: -3.7rem; margin-right: 1.1rem; text-align: right; color: #66707a; user-select: none; }
+.ln.hl { background: #29303a; box-shadow: inset 4px 0 0 var(--ker); }
+.code i { font-style: normal; }
+.cmt { color: #93a18f; } .str { color: #e6b98a; } .pre, .kw { color: #8fc1ff; } .num { color: #d9c08a; } .type { color: #86d3cd; }
+
+/* 手繪圖。class 名稱是 check_book.py 認得的那一組 */
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1rem .8rem; }
+.fig svg { display: block; width: 100%; height: auto; }
+.fig figcaption { margin-top: .6rem; font-size: .93rem; color: var(--muted); }
+.fig svg text { font-family: var(--sans); font-variant-ligatures: none; }
+.s-lbl { fill: var(--fg); font-size: 13px; }
+.s-sm { fill: var(--muted); font-size: 11.5px; }
+.fig svg .s-mono { fill: var(--muted); font-size: 11.5px; font-family: var(--mono); }
+.fig svg .s-key { fill: var(--fg); font-size: 12.5px; font-family: var(--mono); }
+.s-box { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
+.s-app { stroke: var(--app); } .s-ker { stroke: var(--ker); } .s-hw { stroke: var(--hw); } .s-pc { stroke: var(--pc); }
+.f-app { fill: var(--app); } .f-ker { fill: var(--ker); } .f-hw { fill: var(--hw); } .f-pc { fill: var(--pc); } .f-bad { fill: var(--bad); }
+.arr { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+.fig svg a:hover rect { fill: #2a3038; }
+
+/* 常見錯誤與自我測驗 */
+.errs { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+.errs > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.errs h4 { margin: 0 0 .5rem; color: var(--bad); font-size: 1rem; }
+.errs p { margin: 0 0 .5rem; font-size: .95rem; }
+details { margin: 0 0 .7rem; padding: .7rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+summary { cursor: pointer; color: var(--strong); }
+details p { margin: .6rem 0 0; }
+
+/* 這一章專用：去彈跳模擬 */
+.sim-row { display: grid; grid-template-columns: 6.5rem 1fr; gap: .8rem; align-items: center; margin: 0 0 .5rem; font-size: .92rem; }
+.cells { display: grid; grid-template-columns: repeat(40, 1fr); gap: 2px; }
+.cells button, .cells span { height: 1.7rem; padding: 0; border: 0; border-radius: 2px; background: var(--panel-2); font: 500 .72rem/1.7rem var(--mono); color: var(--muted); text-align: center; }
+.cells button { cursor: pointer; }
+.cells button:focus-visible { outline: 2px solid var(--term); }
+.cells .on { background: var(--hw); } .cells .ok2 { background: var(--app); }
+.sim-ctl { display: flex; flex-wrap: wrap; gap: .8rem 1.4rem; align-items: center; margin: 0 0 1rem; font-size: .92rem; }
+.sim-ctl button { padding: .25rem .8rem; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2); color: var(--fg); font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="page">
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step04.html">← 第 4 步</a><span class="off next">下一章還沒寫 →</span></nav>
+
+<span class="badge">Step 5</span>
+<h1>讓按鍵自己來敲門</h1>
+<p class="lead">裸機版每 1 ms 問一次「有沒有按著」，主迴圈一忙就錯過。這一步反過來：按下的瞬間由硬體發出中斷，中斷把事件放進 queue，再由 task 慢慢處理。同一份時間表按 100 次，裸機收到 88 次，現在收到 100 次。</p>
+
+<table>
+<thead><tr><th>小節</th><th>檔案</th><th>做什麼</th></tr></thead>
+<tbody>
+<tr><td><a href="#s3">5.3</a></td><td><code>board/common/board.c</code></td><td>打開 PA0 的中斷，並分辨是不是我們要的邊緣</td></tr>
+<tr><td><a href="#s4">5.4</a>、<a href="#s5">5.5</a></td><td class="new"><code>app/button.c</code>（新）</td><td>中斷、queue、處理按鍵的 task、取樣用的 timer</td></tr>
+<tr><td><a href="#s6">5.6</a></td><td class="new"><code>app/debounce.c</code>（新）</td><td>去彈跳的純邏輯</td></tr>
+<tr><td><a href="#s7">5.7</a></td><td class="new"><code>scripts/inject_edges.py</code>（新）</td><td>從模擬器外部，在指定的時刻按下 PA0</td></tr>
+<tr><td><a href="#s2">5.2</a></td><td><code>app/blink.c</code></td><td>LED 0 的頻率可以在執行中改變</td></tr>
+<tr><td>—</td><td><code>scripts/presses.py</code></td><td>按鍵時間表多了抖動與雜訊的版本</td></tr>
+</tbody>
+</table>
+
+<div class="cards">
+<div><h4>一句話總結</h4><p>中斷負責「不要漏」，task 負責「慢慢做」，queue 是兩者之間的信箱。中斷裡做的事越少越好。</p></div>
+<div><h4>這章的主角</h4><p><strong>EXTI</strong>：腳位電位一變就發出中斷的硬體。<br><strong>queue</strong>：可以從中斷放東西進去、讓 task 等著收的信箱。</p></div>
+<div><h4>這一步不做什麼</h4><p>還沒有真的按鍵。邊緣是電腦端從 QEMU 外部送進去的，抖動多久是假設值，真正的反應時間要到第 9 步上板才量得到。</p></div>
+</div>
+
+<p>圖上的顏色代表「誰在執行」：</p>
+<ul class="legend">
+<li style="--c:var(--app)">我們寫的程式</li>
+<li style="--c:var(--ker)">FreeRTOS 核心</li>
+<li style="--c:var(--hw)">硬體</li>
+<li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
+</ul>
+
+<h2 id="s1">5.1　同樣按 100 次，88 次變成 100 次</h2>
+<h3>先跑一次</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu &gt;/dev/null &amp;&amp; cmake --build --preset qemu &gt;/dev/null
+SIM_PRESSES=100 scripts/sim_test.sh build/sim100 | grep '^按鍵' | cut -c1-60
+SIM_BOUNCE=0 scripts/button_test.sh | grep -E '^(按鍵|EXTI)'</pre></div>
+<div class="out"><p>實際輸出</p><pre>按鍵 100 次，收到 88 次，漏接 12 次 [(1996, 2021) <b class="mk">①</b>
+按鍵 100 次，收到 100 次，漏接 0 次 <b class="mk">②</b>
+EXTI：收下 100 個邊緣，略過 100 個，queue 滿丟掉 0 個，處理 100 個 <b class="mk">③</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 裸機基線。12 次漏接全部發生在 50 ms 的阻塞工作期間。</li>
+<li><b class="mk">②</b> 按鍵的時間完全相同，換成中斷加 queue，一次都沒漏。</li>
+<li><b class="mk">③</b> 這行是韌體自己的計數，電腦端拿實際送出的邊緣來核對。各個數字的意思在 5.4 與 5.5 節。</li>
+</ol>
+<h3>再跑一次：看其中一次漏接</h3>
+<p>第 1,996 ms 按下、2,021 ms 放開，整段都落在阻塞工作裡面：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>for dir in build/sim100 build/sim-btn; do
+    echo "== $dir"
+    grep -E '^\$[0-9]+,(19[89][0-9]|20[0-3][0-9]),' $dir/uart.log
+done</pre></div>
+<div class="out"><p>實際輸出</p><pre>== build/sim100
+$30,1980,WORK,1*1F
+$31,2030,WORK,0*1E
+$32,2031,LED,0,0*4C <b class="mk">①</b>
+== build/sim-btn
+$44,1980,WORK,1*1C
+$45,2000,LED,0,1*4F
+$46,2000,BEAT,3*0D
+$47,2002,BTN,1*46 <b class="mk">②</b>
+$48,2002,RATE,0,100*0F <b class="mk">③</b>
+$49,2025,BTN,0*4C
+$50,2025,EXTI,5,5,0,5*05
+$51,2030,WORK,0*18 <b class="mk">④</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 裸機：工作做完已經 2,030 ms，按鍵早就放開了，紀錄裡什麼都沒有。</li>
+<li><b class="mk">②</b> FreeRTOS：工作還在做，2,002 ms 就認出按下。</li>
+<li><b class="mk">③</b> 接著把 LED 0 的半週期改成 100 ms。</li>
+<li><b class="mk">④</b> 工作仍然在 2,030 ms 做完，只是中間被打斷了幾次。</li>
+</ol>
+
+<h2 id="s2">5.2　一次按鍵的完整旅程</h2>
+<figure class="fig">
+<svg viewBox="0 0 900 350" role="img" aria-label="按鍵的邊緣經過 EXTI 進入中斷，中斷把 EDGE 放進 queue，button task 收到後啟動取樣的 timer，去彈跳認定按下後再把 PRESS 放進同一個 queue，button task 送出事件並改變 LED 頻率">
+<defs><marker id="c1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<a href="#s7"><rect x="20" y="30" width="130" height="54" rx="6" class="s-box s-pc"/><text class="s-lbl" x="85" y="53" text-anchor="middle">① 按下</text><text class="s-sm" x="85" y="72" text-anchor="middle">PA0 從高變低</text></a>
+<a href="#s3"><rect x="190" y="30" width="130" height="54" rx="6" class="s-box s-hw"/><text class="s-lbl" x="255" y="53" text-anchor="middle">② EXTI、NVIC</text><text class="s-sm" x="255" y="72" text-anchor="middle">發出中斷 22</text></a>
+<a href="#s4"><rect x="360" y="30" width="150" height="54" rx="6" class="s-box s-app"/><text class="s-lbl" x="435" y="53" text-anchor="middle">③ EXTI0 中斷</text><text class="s-sm" x="435" y="72" text-anchor="middle">放進 EDGE 就結束</text></a>
+<a href="#s5"><rect x="560" y="30" width="320" height="54" rx="6" class="s-box s-ker"/><text class="s-lbl" x="720" y="53" text-anchor="middle">④ queue，8 格，先進先出</text><text class="s-sm" x="720" y="72" text-anchor="middle">裡面只有三種訊息：EDGE、PRESS、RELEASE</text></a>
+<a href="#s5"><rect x="560" y="150" width="180" height="60" rx="6" class="s-box s-app"/><text class="s-lbl" x="650" y="175" text-anchor="middle">⑤ button task</text><text class="s-sm" x="650" y="195" text-anchor="middle">沒有訊息就一直睡</text></a>
+<a href="#s6"><rect x="300" y="150" width="190" height="60" rx="6" class="s-box s-ker"/><text class="s-lbl" x="395" y="175" text-anchor="middle">⑥ software timer</text><text class="s-sm" x="395" y="195" text-anchor="middle">每 1 ms 呼叫 on_sample()</text></a>
+<a href="#s6"><rect x="300" y="266" width="190" height="60" rx="6" class="s-box s-app"/><text class="s-lbl" x="395" y="291" text-anchor="middle">⑦ 去彈跳</text><text class="s-sm" x="395" y="311" text-anchor="middle">連續 5 次相同才算數</text></a>
+<rect x="560" y="266" width="320" height="60" rx="6" class="s-box s-app"/><text class="s-lbl" x="720" y="291" text-anchor="middle">⑧ 送出 BTN、換 LED 0 的頻率</text><text class="s-sm" x="720" y="311" text-anchor="middle">到電腦端，由 check_log.py 核對</text>
+<path class="arr" d="M150,57 H186" marker-end="url(#c1)"/><path class="arr" d="M320,57 H356" marker-end="url(#c1)"/><path class="arr" d="M510,57 H556" marker-end="url(#c1)"/>
+<path class="arr" d="M610,84 V146" marker-end="url(#c1)"/><text class="s-key" x="620" y="120">EDGE</text>
+<path class="arr" d="M560,180 H494" marker-end="url(#c1)"/><text class="s-sm" x="527" y="170" text-anchor="middle">啟動</text>
+<path class="arr" d="M395,210 V262" marker-end="url(#c1)"/>
+<path class="arr" d="M490,296 H530 V236 H830 V88" marker-end="url(#c1)"/><text class="s-key" x="840" y="160">PRESS</text>
+<path class="arr" d="M700,210 V262" marker-end="url(#c1)"/><text class="s-sm" x="712" y="256">收到 PRESS 時</text>
+</svg>
+<figcaption>圖 5.1　方框可以點。①～③ 只花幾微秒；③ 到 ⑧ 約 6 ms，都花在等按鍵不再彈跳。同一個 queue 被用了兩次：第一次送「可能按了」，第二次送「確定按了」。</figcaption>
+</figure>
+<p>為什麼不讓中斷直接做完？中斷執行時，所有 task 都停著。去彈跳要等 5 ms，送一行 UART 在板子上約 2 ms，這段時間誰都動不了。交給 task 之後，它只是和別人一起排隊。</p>
+
+<h2 id="s3">5.3　PA0 的電位怎麼變成一次中斷</h2>
+<h3>先跑一次：數一數進了幾次中斷</h3>
+<p>按 10 次、不加抖動。<code>SIM_TRACE=int</code> 會讓模擬器記下每一次進中斷，<code>22</code> 是 EXTI0 在向量表裡的編號。</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>SIM_BOUNCE=0 SIM_PRESSES=10 SIM_TRACE=int scripts/button_test.sh build/sim-trace | grep '^EXTI'
+echo "進入 EXTI0 中斷的次數：$(grep -c 'taking pending nonsecure exception 22$' build/sim-trace/qemu.log)"</pre></div>
+<div class="out"><p>實際輸出</p><pre>EXTI：收下 10 個邊緣，略過 10 個，queue 滿丟掉 0 個，處理 10 個 <b class="mk">①</b>
+進入 EXTI0 中斷的次數：20 <b class="mk">②</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 收下 10 個、略過 10 個。</li>
+<li><b class="mk">②</b> 真的進了 20 次中斷。我們只要求「從高變低」，QEMU 卻連「從低變高」（放開）也送進來，所以有一半要略過。真的晶片不會多送這一半。</li>
+</ol>
+<div class="box">
+<h4>先認識 EXTI</h4>
+<p><strong>EXTI</strong>（外部中斷控制器）盯著腳位的電位，變化符合條件就通知 <strong>NVIC</strong>。NVIC 是 CPU 裡管理所有中斷的部分，決定現在要不要打斷 CPU。這一章用到的設定：</p>
+<table>
+<thead><tr><th>設定</th><th>在回答什麼</th><th>這裡填什麼</th></tr></thead>
+<tbody>
+<tr><td><code>SYSCFG-&gt;EXTICR</code></td><td>EXTI0 要看哪一個 port 的第 0 腳？</td><td>port A，也就是 PA0</td></tr>
+<tr><td><code>EXTI-&gt;FTSR</code>、<code>RTSR</code></td><td>哪一種變化才算？F 是 falling，從高變低；R 是 rising，從低變高</td><td>只要 falling。按鍵接地，按下是低電位</td></tr>
+<tr><td><code>EXTI-&gt;PR</code></td><td>哪幾條線剛才發生了符合條件的變化？</td><td>讀它來分辨；寫 1 清除</td></tr>
+<tr><td><code>EXTI-&gt;IMR</code></td><td>要不要真的通知 NVIC？</td><td>要</td></tr>
+<tr><td>NVIC 優先權</td><td>有多急，數字越小越急</td><td>5，原因在 5.4 節</td></tr>
+</tbody>
+</table>
+</div>
+<figure class="code" data-rev="WORK"><p class="cap"><b>board/common/board.c:81–96</b> 五個設定，照順序打開</p><pre><span class="ln" data-n="81"><i class="kw">void</i> board_button_irq_init(<i class="type">uint32_t</i> priority)</span><span class="ln" data-n="82">{</span><span class="ln" data-n="83">    <i class="cmt">/* SYSCFG 決定 EXTI0 接到哪一個 port 的第 0 腳。0 是 port A */</i></span><span class="ln" data-n="84">    RCC-&gt;APB2ENR |= RCC_APB2ENR_SYSCFGEN;</span><span class="ln" data-n="85">    (<i class="kw">void</i>)RCC-&gt;APB2ENR;</span><span class="ln hl" data-n="86">    SYSCFG-&gt;EXTICR[<i class="num">0</i>] &amp;= ~SYSCFG_EXTICR1_EXTI0;</span><span class="ln" data-n="87"></span><span class="ln" data-n="88">    <i class="cmt">/* 只要從高變低（falling）。放開不必靠中斷，去彈跳取樣時自己會看到 */</i></span><span class="ln" data-n="89">    EXTI-&gt;RTSR &amp;= ~EXTI_RTSR_TR0;</span><span class="ln hl" data-n="90">    EXTI-&gt;FTSR |= EXTI_FTSR_TR0;</span><span class="ln" data-n="91">    EXTI-&gt;PR = EXTI_PR_PR0; <i class="cmt">/* 開機到現在可能已經記了一筆，先清掉 */</i></span><span class="ln" data-n="92">    EXTI-&gt;IMR |= EXTI_IMR_MR0;</span><span class="ln" data-n="93"></span><span class="ln" data-n="94">    NVIC_SetPriority(EXTI0_IRQn, priority);</span><span class="ln hl" data-n="95">    NVIC_EnableIRQ(EXTI0_IRQn);</span><span class="ln" data-n="96">}</span></pre></figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>board/common/board.c:98–107</b> 分辨並清除</p><pre><span class="ln" data-n="98"><i class="kw">bool</i> board_button_irq_ack(<i class="kw">void</i>)</span><span class="ln" data-n="99">{</span><span class="ln" data-n="100">    <i class="cmt">/* PR 記著哪幾條線發生了「設定要的那種」邊緣。QEMU 的模型兩種邊緣都會進中斷，但只有</i></span><span class="ln" data-n="101"><i class="cmt">     * 設定的那種才會記在 PR，所以一定要看它。真的晶片不會因為上升邊緣進來，檢查也沒有壞處。 */</i></span><span class="ln hl" data-n="102">    <i class="kw">if</i> ((EXTI-&gt;PR &amp; EXTI_PR_PR0) == <i class="num">0u</i>) {</span><span class="ln" data-n="103">        <i class="kw">return</i> false;</span><span class="ln" data-n="104">    }</span><span class="ln hl" data-n="105">    EXTI-&gt;PR = EXTI_PR_PR0; <i class="cmt">/* 寫 1 才是清除。不清的話，中斷一結束又會馬上再進來 */</i></span><span class="ln" data-n="106">    <i class="kw">return</i> true;</span><span class="ln" data-n="107">}</span></pre></figure>
+
+<h2 id="s4">5.4　中斷裡只做一件事：把事件放進 queue</h2>
+<h3>先跑一次：把中斷的優先權調成 4</h3>
+<p>這支測試一次跑完這一章所有的對照組，後面幾節也會看它的輸出：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>tests/sh/test_button.sh</pre></div>
+<div class="out"><p>實際輸出</p><pre>== clean
+按鍵 100 次，收到 100 次，漏接 0 次
+EXTI：收下 100 個邊緣，略過 100 個，queue 滿丟掉 0 個，處理 100 個 <b class="mk">①</b>
+== bounce
+按鍵 100 次，收到 100 次，漏接 0 次
+EXTI：收下 317 個邊緣，略過 317 個，queue 滿丟掉 0 個，處理 317 個 <b class="mk">②</b>
+== nocheck
+按鍵 10 次，收到 10 次，漏接 0 次
+EXTI：收下 76 個邊緣，略過 0 個，queue 滿丟掉 0 個，處理 76 個
+不通過：520 ms 時，ISR 說收下 8 個、略過 0 個邊緣，實際送出的是下降 4 個、上升 4 個 <b class="mk">③</b>
+== tiny
+EXTI：收下 195 個邊緣，略過 195 個，queue 滿丟掉 15 個，處理 180 個 <b class="mk">④</b>
+== prio4
+$6,500,ASSERT,port.c,888*6D <b class="mk">⑤</b>
+兩次的 UART 輸出相同（1106 行） <b class="mk">⑥</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 沒有抖動：每一個邊緣都有下落。</li>
+<li><b class="mk">②</b> 有抖動與雜訊：進來的邊緣多了兩倍，按鍵還是剛好 100 次（5.6 節）。</li>
+<li><b class="mk">③</b> 中斷不檢查 <code>EXTI-&gt;PR</code>：放開也被當成按下的邊緣。注意上面兩行，按鍵次數<strong class="bad">看起來完全正確</strong>，因為去彈跳把錯誤蓋住了，只有中斷自己的計數看得出來。</li>
+<li><b class="mk">④</b> 故意把 queue 縮到 1 格：會丟，但丟了幾個說得清楚（5.5 節）。</li>
+<li><b class="mk">⑤</b> 優先權改成 4：第一次按下就停在核心的 <code>port.c</code> 第 888 行。</li>
+<li><b class="mk">⑥</b> 邊緣從外部送進來，每次跑的結果仍然逐字相同（5.7 節）。</li>
+</ol>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/button.c:40–59</b> EXTI0 中斷的全部內容</p><pre><span class="ln" data-n="40"><i class="cmt">/* 名稱由啟動檔的向量表規定。中斷裡要快：只收下事件，其他都交給 task。 */</i></span><span class="ln" data-n="41"><i class="kw">void</i> EXTI0_IRQHandler(<i class="kw">void</i>);</span><span class="ln" data-n="42"></span><span class="ln" data-n="43"><i class="kw">void</i> EXTI0_IRQHandler(<i class="kw">void</i>)</span><span class="ln" data-n="44">{</span><span class="ln" data-n="45">    <i class="kw">const</i> <i class="type">uint8_t</i> msg = MSG_EDGE;</span><span class="ln" data-n="46">    <i class="type">BaseType_t</i> woken = pdFALSE; <i class="cmt">/* 這次有沒有叫醒比被中斷者更急的 task */</i></span><span class="ln" data-n="47"></span><span class="ln hl" data-n="48">    <i class="kw">if</i> (!board_button_irq_ack() &amp;&amp; BUTTON_IRQ_CHECK_PENDING) {</span><span class="ln" data-n="49">        s_ignored++;</span><span class="ln" data-n="50">        <i class="kw">return</i>;</span><span class="ln" data-n="51">    }</span><span class="ln" data-n="52">    s_accepted++;</span><span class="ln" data-n="53">    <i class="cmt">/* 中斷裡不能等，放不進去就是丟掉，所以一定要數下來 */</i></span><span class="ln hl" data-n="54">    <i class="kw">if</i> (xQueueSendFromISR(s_queue, &amp;msg, &amp;woken) != pdTRUE) {</span><span class="ln" data-n="55">        s_dropped++;</span><span class="ln" data-n="56">    }</span><span class="ln" data-n="57">    <i class="cmt">/* 有的話，中斷一結束就換成它，不必等到下一個 tick */</i></span><span class="ln hl" data-n="58">    portYIELD_FROM_ISR(woken);</span><span class="ln" data-n="59">}</span></pre></figure>
+<table>
+<thead><tr><th>你可能會問</th><th>回答</th></tr></thead>
+<tbody>
+<tr><td>為什麼函式名稱多了 <code>FromISR</code>？</td><td>ISR 就是中斷處理函式。一般版本在 queue 滿的時候會讓呼叫的 task 去睡，但中斷不是 task，沒有東西可以睡。<code>FromISR</code> 版本永遠不等，滿了就直接回報失敗</td></tr>
+<tr><td><code>woken</code> 是什麼？</td><td>「這次有沒有叫醒一個比被打斷者更急的 task」。有的話，<code>portYIELD_FROM_ISR()</code> 讓中斷一結束就換成它；不寫也會動，只是要等到下一個 tick，最多晚 1 ms</td></tr>
+<tr><td>為什麼優先權不能是 4？</td><td>核心改自己的資料時，會擋住優先權數字 5～15 的中斷（<a href="step03.html#s4">第 3 步 3.4 節</a>）。優先權 4 擋不住，它可能在核心改到一半時闖進來，也去改同一份資料。所以核心一發現就停下來</td></tr>
+</tbody>
+</table>
+
+<h2 id="s5">5.5　queue：中斷和 task 之間的信箱</h2>
+<div class="box">
+<h4>先認識 queue</h4>
+<p><strong>queue</strong> 是核心管理的一排格子，先放進去的先拿出來。放進去的是<strong>內容的複本</strong>，不是指標，所以放完之後原本的變數可以馬上改掉。</p>
+<table>
+<thead><tr><th>情況</th><th>會怎樣</th><th>這一章在哪裡</th></tr></thead>
+<tbody>
+<tr><td>空的，有人來拿</td><td>可以選擇等。等的期間不佔 CPU，一有東西就被叫醒</td><td>button task 用 <code>portMAX_DELAY</code>，等到有為止</td></tr>
+<tr><td>滿的，task 來放</td><td>可以選擇等</td><td>取樣的 timer 不等，下一毫秒再試</td></tr>
+<tr><td>滿的，中斷來放</td><td>不能等，直接失敗</td><td>數進 <code>s_dropped</code>，並回報給電腦端</td></tr>
+</tbody>
+</table>
+</div>
+<h3>滿了怎麼辦：可以丟，但不能不說</h3>
+<p>5.4 節的 <code>tiny</code> 把 queue 縮成 1 格，再讓阻塞工作比 button task 更急，逼它來不及收。這時每一個邊緣都還是對得起來：</p>
+<figure class="fig">
+<svg viewBox="0 0 900 150" role="img" aria-label="中斷收下 195 個邊緣，其中 180 個被 task 處理，15 個因為 queue 滿了而丟掉，兩者相加等於收下的數量">
+<text class="s-lbl" x="20" y="26">tiny：中斷收下的 195 個邊緣，照比例畫</text>
+<rect x="20" y="42" width="794" height="44" class="s-box s-app"/><text class="s-lbl" x="417" y="69" text-anchor="middle">task 處理了 180 個</text>
+<rect x="814" y="42" width="66" height="44" class="s-box" style="stroke:var(--bad)"/><text class="s-lbl" x="847" y="69" text-anchor="middle" style="fill:var(--bad)">丟 15</text>
+<text class="s-sm" x="20" y="116">「收下」由中斷數，「處理」由 task 數，「丟掉」由中斷數。電腦端另外知道實際送出 195 個下降的邊緣。</text>
+<text class="s-sm" x="20" y="136">四個數字各數各的，只要有一個地方悄悄弄丟，就會對不起來。</text>
+</svg>
+<figcaption>圖 5.2　主程式的 queue 有 8 格，按 100 次、317 個邊緣，一個都沒丟。</figcaption>
+</figure>
+<h3>button task：等信、處理、再等信</h3>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/button.c:80–107</b> 處理按鍵的 task</p><pre><span class="ln" data-n="80"><i class="kw">static</i> <i class="kw">void</i> button_task(<i class="kw">void</i> *arg)</span><span class="ln" data-n="81">{</span><span class="ln" data-n="82">    <i class="type">uint32_t</i> handled = <i class="num">0</i>; <i class="cmt">/* 處理掉幾個邊緣。加上丟掉的，要等於收下的 */</i></span><span class="ln" data-n="83"></span><span class="ln" data-n="84">    (<i class="kw">void</i>)arg;</span><span class="ln" data-n="85">    <i class="kw">for</i> (;;) {</span><span class="ln" data-n="86">        <i class="type">uint8_t</i> msg;</span><span class="ln" data-n="87"></span><span class="ln hl" data-n="88">        (<i class="kw">void</i>)xQueueReceive(s_queue, &amp;msg, portMAX_DELAY); <i class="cmt">/* 沒有事就一直睡，不佔 CPU */</i></span><span class="ln" data-n="89">        switch (msg) {</span><span class="ln hl" data-n="90">        case MSG_EDGE:</span><span class="ln" data-n="91">            handled++;</span><span class="ln" data-n="92">            <i class="cmt">/* 已經在取樣的話，這會讓下一次取樣重新等 1 ms，沒有害處 */</i></span><span class="ln" data-n="93">            (<i class="kw">void</i>)xTimerStart(s_sampler, portMAX_DELAY);</span><span class="ln" data-n="94">            break;</span><span class="ln hl" data-n="95">        case MSG_PRESS:</span><span class="ln" data-n="96">            event_emit(<i class="str">"BTN"</i>, (<i class="kw">const</i> <i class="type">uint32_t</i>[]){<i class="num">1</i>}, <i class="num">1</i>);</span><span class="ln" data-n="97">            blink_next_rate();</span><span class="ln" data-n="98">            break;</span><span class="ln hl" data-n="99">        case MSG_RELEASE:</span><span class="ln" data-n="100">            event_emit(<i class="str">"BTN"</i>, (<i class="kw">const</i> <i class="type">uint32_t</i>[]){<i class="num">0</i>}, <i class="num">1</i>);</span><span class="ln" data-n="101">            event_emit(<i class="str">"EXTI"</i>, (<i class="kw">const</i> <i class="type">uint32_t</i>[]){s_accepted, s_ignored, s_dropped, handled}, <i class="num">4</i>);</span><span class="ln" data-n="102">            break;</span><span class="ln" data-n="103">        default:</span><span class="ln" data-n="104">            configASSERT(pdFALSE);</span><span class="ln" data-n="105">        }</span><span class="ln" data-n="106">    }</span><span class="ln" data-n="107">}</span></pre></figure>
+
+<h2 id="s6">5.6　去彈跳：怎麼知道是按了一次，不是三次</h2>
+<h3>先跑一次：加上抖動與雜訊</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>scripts/button_test.sh</pre></div>
+<div class="out"><p>實際輸出</p><pre>事件 1106 筆，最後時間 42800 ms
+LED 0 半週期 300 個：最小 100／中位 100／最大 200 ms
+LED 1 半週期 60 個：最小 700／中位 700／最大 700 ms
+LED 0 應切換 300 次，紀錄 300 次，暫存器寫入 300 次，最多晚 0 ms <b class="mk">①</b>
+LED 1 應切換 61 次，紀錄 61 次，暫存器寫入 61 次，最多晚 0 ms
+心跳 85 筆，間隔最小 500／中位 500／最大 500 ms
+按鍵 100 次，收到 100 次，漏接 0 次 <b class="mk">②</b>
+EXTI：收下 317 個邊緣，略過 317 個，queue 滿丟掉 0 個，處理 317 個 <b class="mk">③</b>
+結果：通過</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 每按一次，LED 0 就在 200 與 100 ms 之間換一次，300 次切換全部準時。</li>
+<li><b class="mk">②</b> 還是剛好 100 次，沒有多也沒有少。</li>
+<li><b class="mk">③</b> 100 次按鍵產生了 317 個下降的邊緣。</li>
+</ol>
+<p>按鍵裡面是兩片金屬。碰到和分開的瞬間會彈幾下，電位跟著上下跳好幾次，中斷也就來好幾次。所以第一個邊緣只代表「可能按了」。我們的做法是從那一刻起每 1 ms 看一次，<strong class="term">連續 5 次都和目前的狀態不同，才承認真的變了</strong>。</p>
+<figure class="fig">
+<svg viewBox="0 0 900 260" role="img" aria-label="電位在按下時跳了三次才穩定，每次變回來計數就歸零，穩定後連續五次取樣相同才認定按下">
+<text class="s-lbl" x="20" y="28">PA0 的電位</text><text class="s-sm" x="112" y="50" text-anchor="end">高（放開）</text><text class="s-sm" x="112" y="98" text-anchor="end">低（按著）</text>
+<path d="M120,46 H180 V94 H230 V46 H280 V94 H330 V46 H380 V94 H800" stroke="#dfb765" stroke-width="2.4" fill="none"/>
+<text class="s-lbl" x="20" y="140">每 1 ms 取樣</text>
+<g text-anchor="middle">
+<circle cx="205" cy="136" r="5" class="f-hw"/><circle cx="255" cy="136" r="4" fill="none" stroke="#9aa4ad"/><circle cx="305" cy="136" r="5" class="f-hw"/><circle cx="355" cy="136" r="4" fill="none" stroke="#9aa4ad"/><circle cx="405" cy="136" r="5" class="f-hw"/><circle cx="455" cy="136" r="5" class="f-hw"/><circle cx="505" cy="136" r="5" class="f-hw"/><circle cx="555" cy="136" r="5" class="f-hw"/><circle cx="605" cy="136" r="5" class="f-hw"/><circle cx="655" cy="136" r="5" class="f-hw"/>
+<text class="s-key" x="205" y="180">1</text><text class="s-key" x="255" y="180">0</text><text class="s-key" x="305" y="180">1</text><text class="s-key" x="355" y="180">0</text><text class="s-key" x="405" y="180">1</text><text class="s-key" x="455" y="180">2</text><text class="s-key" x="505" y="180">3</text><text class="s-key" x="555" y="180">4</text><text class="s-key" x="605" y="180">5</text>
+</g>
+<text class="s-lbl" x="20" y="180">連續幾次不同</text>
+<text class="s-lbl" x="20" y="226">認定的狀態</text>
+<path d="M120,210 H605 V234 H880" stroke="#7fd1a0" stroke-width="2.4" fill="none"/><text class="s-sm" x="360" y="204" text-anchor="middle">放開</text><text class="s-lbl" x="740" y="226" text-anchor="middle">按下</text>
+<path d="M605,146 V164 M605,188 V238" stroke="#f0d58c" stroke-dasharray="3 4"/>
+</svg>
+<figcaption>圖 5.3　實心點是「按著」。中間只要有一次變回來，就從 0 重新數。數到 5 的那一刻才送出 PRESS。</figcaption>
+</figure>
+
+<h3>自己試：點格子，改電位</h3>
+<p>這是在網頁裡跑的<strong>模擬</strong>，規則和 <code>app/debounce.c</code> 相同，不是韌體的輸出。上排每格 1 ms，點一下切換按著或放開。</p>
+<div class="box" id="deb">
+<div class="sim-ctl"><label>連續幾次才算數：<input type="range" min="1" max="10" value="5" id="deb-n"> <b id="deb-nv">5</b></label>
+<button type="button" data-p="...#.#.############.#.#.........">按一次，有彈跳</button><button type="button" data-p="...............###..................">只有雜訊</button><button type="button" data-p="....####................############....">按太快，再正常按一次</button></div>
+<div class="sim-row"><span>電位</span><div class="cells" id="deb-in"></div></div>
+<div class="sim-row"><span>連續不同</span><div class="cells" id="deb-cnt"></div></div>
+<div class="sim-row"><span>認定的狀態</span><div class="cells" id="deb-out"></div></div>
+<p id="deb-msg" aria-live="polite">要開啟 JavaScript 才能操作。</p>
+</div>
+<table>
+<thead><tr><th>次數設太小</th><th>次數設太大</th></tr></thead>
+<tbody><tr><td>彈跳也被當成按鍵，一次變成好幾次</td><td>按得快一點就認不出來，反應也變慢</td></tr></tbody>
+</table>
+<p>這裡選 5，是因為模擬的彈跳最長 4 ms、最短的按鍵 10 ms。這兩個都是假設，換成真的按鍵之後要重新量。</p>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/debounce.c:3–15</b> 規則只有這幾行，不碰硬體</p><pre><span class="ln" data-n="3"><i class="kw">bool</i> debounce_sample(<i class="kw">struct</i> debounce *d, <i class="kw">bool</i> level_pressed)</span><span class="ln" data-n="4">{</span><span class="ln" data-n="5">    <i class="kw">if</i> (level_pressed == d-&gt;pressed) {</span><span class="ln hl" data-n="6">        d-&gt;differ = <i class="num">0</i>; <i class="cmt">/* 又變回來了，剛才只是彈跳 */</i></span><span class="ln" data-n="7">        <i class="kw">return</i> false;</span><span class="ln" data-n="8">    }</span><span class="ln hl" data-n="9">    <i class="kw">if</i> (++d-&gt;differ &lt; DEBOUNCE_SAMPLES) {</span><span class="ln" data-n="10">        <i class="kw">return</i> false;</span><span class="ln" data-n="11">    }</span><span class="ln" data-n="12">    d-&gt;pressed = level_pressed;</span><span class="ln hl" data-n="13">    d-&gt;differ = <i class="num">0</i>;</span><span class="ln" data-n="14">    <i class="kw">return</i> true;</span><span class="ln" data-n="15">}</span></pre></figure>
+
+<h3>誰來每 1 ms 看一次：software timer</h3>
+<p><strong>software timer</strong> 是核心提供的鬧鐘：時間到了，由核心的 timer task 呼叫我們指定的函式。所有 timer 共用那一個 task，所以被呼叫的函式要馬上做完，不能等。</p>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/button.c:61–78</b> 取樣一次，有變化就送進 queue</p><pre><span class="ln" data-n="61"><i class="cmt">/* 由核心的 timer task 每 1 ms 呼叫一次。所有 software timer 共用那一個 task，所以這裡不能等待。 */</i></span><span class="ln" data-n="62"><i class="kw">static</i> <i class="kw">void</i> on_sample(<i class="type">TimerHandle_t</i> timer)</span><span class="ln" data-n="63">{</span><span class="ln" data-n="64">    <i class="kw">static</i> <i class="kw">struct</i> debounce deb;</span><span class="ln" data-n="65">    <i class="kw">static</i> <i class="kw">bool</i> unsent; <i class="cmt">/* 狀態變了，但上次 queue 滿了送不進去 */</i></span><span class="ln" data-n="66"></span><span class="ln" data-n="67">    <i class="kw">if</i> (!unsent) {</span><span class="ln hl" data-n="68">        unsent = debounce_sample(&amp;deb, board_button_pressed());</span><span class="ln" data-n="69">    }</span><span class="ln" data-n="70">    <i class="kw">if</i> (unsent) {</span><span class="ln" data-n="71">        <i class="kw">const</i> <i class="type">uint8_t</i> msg = deb.pressed ? MSG_PRESS : MSG_RELEASE;</span><span class="ln" data-n="72"></span><span class="ln hl" data-n="73">        unsent = xQueueSend(s_queue, &amp;msg, <i class="num">0</i>) != pdPASS; <i class="cmt">/* 失敗就下一毫秒再送，不會弄丟 */</i></span><span class="ln" data-n="74">    }</span><span class="ln" data-n="75">    <i class="kw">if</i> (!unsent &amp;&amp; debounce_idle(&amp;deb)) {</span><span class="ln hl" data-n="76">        (<i class="kw">void</i>)xTimerStop(timer, <i class="num">0</i>); <i class="cmt">/* 排不進去也沒關係，下一毫秒會再試一次 */</i></span><span class="ln" data-n="77">    }</span><span class="ln" data-n="78">}</span></pre></figure>
+<p>沒有人按的時候 timer 是停的，不花任何時間。第一個 EDGE 把它叫起來，確定放開之後它又自己停掉。</p>
+<table>
+<thead><tr><th>考量</th><th>在中斷裡等 5 ms</th><th>用 software timer（這裡）</th></tr></thead>
+<tbody>
+<tr><td>等的期間</td><td class="bad">所有 task 停擺，SysTick 也可能漏掉</td><td>其他 task 照常</td></tr>
+<tr><td>測試</td><td>要有硬體</td><td>去彈跳是純邏輯，在電腦上就能測</td></tr>
+<tr><td>代價</td><td>—</td><td>多一個 task（stack 1,024 bytes）和核心的 timer 程式碼</td></tr>
+</tbody>
+</table>
+
+<h2 id="s7">5.7　電腦端怎麼在「第 1,996.8 ms」按下按鍵</h2>
+<p>模擬器裡的時間不照真實時間走：大家都在睡的時候，它一瞬間就跳過好幾百毫秒。從外面喊「現在按」，喊到的時候不知道已經是第幾秒了。所以 <code>inject_edges.py</code> 先在模擬的晶片裡設一個鬧鐘，讓模擬器自己停在那一刻：</p>
+<figure class="fig">
+<svg viewBox="0 0 900 236" role="img" aria-label="電腦端設定 TIM4 當鬧鐘，時間到時模擬器停住，電腦端改變 PA0 並設定下一個鬧鐘，再讓模擬器繼續">
+<defs><marker id="c4" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<text class="s-sm" x="10" y="60">電腦端</text><text class="s-sm" x="10" y="170">模擬器</text><line x1="10" y1="110" x2="890" y2="110" stroke="#2f353b"/>
+<rect x="80" y="30" width="180" height="54" rx="6" class="s-box s-pc"/><text class="s-lbl" x="170" y="53" text-anchor="middle">① 設定 TIM4</text><text class="s-sm" x="170" y="72" text-anchor="middle">1,996.8 ms 時叫我</text>
+<rect x="230" y="140" width="190" height="54" rx="6" class="s-box s-hw"/><text class="s-lbl" x="325" y="163" text-anchor="middle">② 韌體照常執行</text><text class="s-sm" x="325" y="182" text-anchor="middle">完全不知道這件事</text>
+<rect x="460" y="140" width="190" height="54" rx="6" class="s-box s-hw"/><text class="s-lbl" x="555" y="163" text-anchor="middle">③ TIM4 時間到</text><text class="s-sm" x="555" y="182" text-anchor="middle">碰到中斷點，時間停住</text>
+<rect x="500" y="30" width="210" height="54" rx="6" class="s-box s-pc"/><text class="s-lbl" x="605" y="53" text-anchor="middle">④ PA0 改成低電位</text><text class="s-sm" x="605" y="72" text-anchor="middle">再設定下一次的時刻</text>
+<rect x="690" y="140" width="190" height="54" rx="6" class="s-box s-hw"/><text class="s-lbl" x="785" y="163" text-anchor="middle">⑤ 繼續執行</text><text class="s-sm" x="785" y="182" text-anchor="middle">EXTI0 中斷馬上進來</text>
+<path class="arr" d="M170,84 V167 H226" marker-end="url(#c4)"/><path class="arr" d="M420,167 H456" marker-end="url(#c4)"/><path class="arr" d="M580,140 V88" marker-end="url(#c4)"/><path class="arr" d="M710,57 H785 V136" marker-end="url(#c4)"/>
+</svg>
+<figcaption>圖 5.4　④ 發生時模擬的時間沒有在走，所以不管電腦快或慢，結果都相同。TIM4 是韌體沒用到的計時器。</figcaption>
+</figure>
+<p>按鍵走的仍然是真正的路徑：SYSCFG → EXTI → NVIC → 中斷。被代替的只有手指。QEMU 沒有 GPIO 模型，所以「現在有沒有按著」由同一份時間表回答；在板子上則是直接讀 PA0。</p>
+
+<h2 id="s8">5.8　怎麼重現這一章</h2>
+<p>這一章停在第 5 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout step-5
+scripts/setup.sh
+scripts/test_all.sh</pre></div>
+<p>最後一行是 <code>test_all: 全部通過（只在電腦上，沒有碰到板子）</code> 就對了。看完用 <code>git checkout main</code> 切回來。</p>
+<table>
+<thead><tr><th>你看到的不一樣</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>按鍵次數或時間不同</td><td>版本不對，或只改了程式沒有重編。用 <code>git log -1</code> 確認，再編一次</td></tr>
+<tr><td>5.1 節的第二條指令找不到檔案</td><td>要先跑第一條，它會產生那兩份紀錄</td></tr>
+<tr><td><code>inject: 韌體自己掉進沒有人處理的中斷</code></td><td>你改過的韌體打開了某個中斷，卻沒有寫對應的處理函式。後面的數字減 16 就是中斷編號</td></tr>
+</tbody>
+</table>
+
+<h2 id="s9">5.9　常見錯誤</h2>
+<div class="errs">
+<div><h4>在中斷裡呼叫 xQueueSend()</h4><p><strong>後果</strong>：那個版本以為自己在 task 裡，可能想讓「目前的 task」去睡，核心的資料就亂了。</p><p><strong>做法</strong>：中斷裡只用名稱有 <code>FromISR</code> 的函式。</p></div>
+<div><h4>一按就停在 port.c 的 assert</h4><p><strong>原因</strong>：中斷的優先權數字小於 5。NVIC 的預設值是 0，忘了設定也會這樣。</p><p><strong>做法</strong>：<code>NVIC_SetPriority()</code> 設成 5～15。</p></div>
+<div><h4>中斷一直重複進來，task 全部停住</h4><p><strong>原因</strong>：沒有清除 <code>EXTI-&gt;PR</code>。這一條是照手冊寫的，沒有另外做實驗。</p><p><strong>做法</strong>：進中斷先清，而且是<strong>寫 1</strong> 清除。</p></div>
+<div><h4>按鍵次數對，就以為中斷也對</h4><p><strong>原因</strong>：去彈跳會把多餘的邊緣濾掉，順便蓋住了錯誤。</p><p><strong>做法</strong>：每一層各自計數，再互相核對。</p></div>
+<div><h4>偶爾有一次按下完全沒反應</h4><p><strong>原因</strong>：timer task 決定「停止取樣」時被 button task 插隊，「開始」反而排在「停止」前面。這是推論，我們直接避開了。</p><p><strong>做法</strong>：timer task 的優先權要比 button task 高，<code>app/button.c</code> 在編譯時就檢查。</p></div>
+</div>
+
+<h2 id="s10">5.10　小結與自我測驗</h2>
+<p>到這裡，第一個完整的練習完成了：兩個 LED、一個按鍵、一個 queue，按 100 次都不漏。裸機基線的兩個毛病都消失了。</p>
+<p>目前的限制：task 的 stack 夠不夠大、CPU 忙不忙，都只能靠猜；真的當機時，除了 assert 之外也說不出原因。下一步（Step 6）讓故障自己報出種類和 task 名稱。</p>
+<details><summary>阻塞工作正在執行時按下按鍵，誰先執行？</summary><p>EXTI0 中斷。中斷比所有 task 都急，和 task 的優先權無關。它把 EDGE 放進 queue，叫醒 button task（優先權 2），比阻塞工作（1）急，所以中斷一結束就換它。</p></details>
+<details><summary>為什麼 EDGE、PRESS、RELEASE 要走同一個 queue？</summary><p>button task 只要在一個地方等，就能照發生的順序處理所有事情。分成三個 queue，就得決定先等哪一個，順序也會亂。</p></details>
+<details><summary>按鍵按住 3 秒，會收到幾次 BTN？</summary><p>兩次：一次按下、一次放開。按住期間取樣一直是「按著」，和認定的狀態相同，計數停在 0。</p></details>
+<details><summary>把 queue 加大到 100 格，是不是就不會丟了？</summary><p>只是晚一點才滿。如果處理的速度長期跟不上，多大都會滿。queue 能吸收的是「一陣一陣」的事件，不是「一直太多」的事件。</p></details>
+
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step04.html">← 第 4 步</a><span class="off next">下一章還沒寫 →</span></nav>
+</div>
+<script>
+/* 規則和 app/debounce.c 的 debounce_sample() 相同 */
+(() => {
+  const N = 40, $ = id => document.getElementById(id);
+  const make = (row, tag) => Array.from({ length: N }, () => row.appendChild(document.createElement(tag)));
+  const inp = make($('deb-in'), 'button'), cnt = make($('deb-cnt'), 'span'), out = make($('deb-out'), 'span');
+  let level = Array(N).fill(false);
+  function draw() {
+    const need = Number($('deb-n').value);
+    let pressed = false, differ = 0, presses = 0, releases = 0;
+    level.forEach((on, i) => {
+      if (on === pressed) differ = 0; else differ++;
+      const shown = differ;
+      if (differ >= need) { pressed = on; differ = 0; pressed ? presses++ : releases++; }
+      inp[i].className = on ? 'on' : '';
+      inp[i].setAttribute('aria-pressed', on);
+      cnt[i].textContent = shown || '';
+      out[i].className = pressed ? 'ok2' : '';
+    });
+    $('deb-nv').textContent = need;
+    $('deb-msg').textContent = `認定按下 ${presses} 次、放開 ${releases} 次。`;
+  }
+  inp.forEach((b, i) => {
+    b.type = 'button';
+    b.setAttribute('aria-label', `第 ${i + 1} 毫秒`);
+    b.addEventListener('click', () => { level[i] = !level[i]; draw(); });
+  });
+  const load = p => { level = Array.from({ length: N }, (_, i) => p[i] === '#'); draw(); };
+  document.querySelectorAll('#deb [data-p]').forEach(b => b.addEventListener('click', () => load(b.dataset.p)));
+  $('deb-n').addEventListener('input', draw);
+  load(document.querySelector('#deb [data-p]').dataset.p);
+})();
+</script>
+</body>
+</html>

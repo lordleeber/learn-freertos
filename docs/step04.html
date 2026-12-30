@@ -104,7 +104,7 @@ details p { margin: .6rem 0 0; }
 </head>
 <body>
 <div class="page">
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step03.html">← 第 3 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step03.html">← 第 3 步</a><a class="next" href="step05.html">第 5 步 →</a></nav>
 
 <span class="badge">Step 4</span>
 <h1>讓兩個 LED 不再互相等</h1>
@@ -410,7 +410,7 @@ scripts/test_all.sh</pre></div>
 <details><summary>阻塞工作的優先權最高時，它自己會不會也用 xTaskDelayUntil() 等待？</summary><p>會。每 330 ms 做完 50 ms 就去等，所以其他 task 還有 280 ms 可以用。如果它永遠不等，LED、心跳都不會再動。</p></details>
 <details><summary>為什麼 event_assert() 不去拿 event_lock()？</summary><p>assert 可能就發生在別人拿著鎖、送到一半的時候。這時排程器已經停了，韌體也不打算再執行別的 task，去等只會永遠等不到。所以它直接送，必要時先補一個換行。</p></details>
 
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step03.html">← 第 3 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step03.html">← 第 3 步</a><a class="next" href="step05.html">第 5 步 →</a></nav>
 </div>
 </body>
 </html>

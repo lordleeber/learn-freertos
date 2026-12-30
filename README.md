@@ -11,12 +11,13 @@
 | Step 2：上板 | **還沒做**，需要 Black Pill 與 USB 轉 UART，先跳過 |
 | Step 3：FreeRTOS 核心與心跳 task | 在 QEMU 上通過，同一台雲端機器 |
 | Step 4：兩個 LED、心跳、阻塞工作各自一個 task | 在 QEMU 上通過，同一台雲端機器。阻塞工作不再拖慢 LED |
+| Step 5：按鍵走中斷、queue、task | 在 QEMU 上通過，同一台雲端機器。按 100 次收到 100 次，裸機是 88 次。抖動是假設值，還沒碰過真的按鍵 |
 | 在 Black Pill 上執行 | **還沒有。** `blackpill` 的韌體只編譯過，沒有燒進任何板子 |
 
 每個板子都有兩個韌體，數字都在 [docs/baseline.md](docs/baseline.md)：
 
 - `superloop`：沒有 FreeRTOS 的裸機版本，會漏接按鍵。這是故意留著的對照組。
-- `rtos`：有 FreeRTOS，目前有四個 task：兩個 LED、心跳、阻塞工作。後面的 step 都加在它上面。
+- `rtos`：有 FreeRTOS，目前有兩個 LED、心跳、按鍵、阻塞工作五個 task，按鍵由中斷接住。後面的 step 都加在它上面。
 
 教學頁在 [docs/index.html](docs/index.html)。GitHub 只會顯示原始碼，請 clone 之後用瀏覽器打開。
 
@@ -44,9 +45,10 @@ cmake --preset qemu && cmake --build --preset qemu            # 模擬器用的�
 cmake --preset blackpill && cmake --build --preset blackpill  # 板子用的韌體
 scripts/sim_test.sh                                           # 只跑裸機基線
 scripts/rtos_test.sh                                          # 只跑 FreeRTOS 韌體，並列出韌體大小
+scripts/button_test.sh                                        # 從模擬器外部按 100 次按鍵
 ```
 
-紀錄分別放在 `build/sim/` 與 `build/sim-rtos/`：`uart.log` 是韌體送出的事件，`qemu.log` 是模擬器記下的暫存器存取。
+紀錄分別放在 `build/sim/`、`build/sim-rtos/` 與 `build/sim-btn/`：`uart.log` 是韌體送出的事件，`qemu.log` 是模擬器記下的暫存器存取。
 
 ## 兩種板子
 

@@ -4,7 +4,7 @@
 
 - 規劃方法：[`project-bootstrap`](https://github.com/poyilee1030/mySkills/blob/main/project-bootstrap/SKILL.md)。step-1 合併之後，每一步用 [`step-execution`](https://github.com/poyilee1030/mySkills/blob/main/step-execution/SKILL.md) 執行。
 - 本文版本與相容性的查證日期：**2026-12-30**，來源編號 `[n]` 對應文末「查證來源」。
-- **目前進度：Step 1、Step 3、Step 4 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
+- **目前進度：Step 1、Step 3～5 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
 - 2026-12-30 改版：主板由 STM32F103C8T6 換成 Black Pill，模擬器由 Renode 換成 QEMU，並多了一步「上板總驗」（Step 9），理由見第 7 節 D6～D8。
 
 ## 1. 專案目標
@@ -314,12 +314,12 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 **目標**：完成第一個完整練習。按鍵由中斷接住，經 queue 交給 task，不再漏接。
 
-- [ ] `sim_test.sh` 加上從 QEMU 外部注入按鍵邊緣的功能，走真正的 SYSCFG → EXTI → NVIC 路徑
-- [ ] EXTI0 ISR 只做一件事：檢查並清除 `EXTI->PR`（G3），用 `xQueueSendFromISR` 送出事件，需要時 `portYIELD_FROM_ISR`
-- [ ] EXTI0 的優先權數值必須大於或等於 5（G4）
-- [ ] 去彈跳寫成純邏輯，用 software timer 驅動，先有 Unity 測試
-- [ ] 處理 task：每次有效按鍵就切換 LED 頻率，並送 UART 事件
-- [ ] queue 滿的時候要計數並回報，不能默默丟掉
+- [x] `sim_test.sh` 加上從 QEMU 外部注入按鍵邊緣的功能，走真正的 SYSCFG → EXTI → NVIC 路徑
+- [x] EXTI0 ISR 只做一件事：檢查並清除 `EXTI->PR`（G3），用 `xQueueSendFromISR` 送出事件，需要時 `portYIELD_FROM_ISR`
+- [x] EXTI0 的優先權數值必須大於或等於 5（G4）
+- [x] 去彈跳寫成純邏輯，用 software timer 驅動，先有 Unity 測試
+- [x] 處理 task：每次有效按鍵就切換 LED 頻率，並送 UART 事件
+- [x] queue 滿的時候要計數並回報，不能默默丟掉
 
 **驗收**
 
@@ -327,6 +327,12 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - [PC] QEMU 按 100 次，PC 端收到 100 筆，序號連續；與 Step 1 裸機的 12 次漏接並列。
 - [PC] 不該觸發的邊緣進到 ISR 時，不會多算一次。
 - [PC] 負向測試：把 EXTI0 優先權改成 4，核心的 assert 必須抓到。
+
+**現況**：以上 [PC] 驗收在雲端的 QEMU 通過，數字在 [`docs/baseline.md`](docs/baseline.md)，教學頁是 [`docs/step05.html`](docs/step05.html)。實作時的決定：
+
+- **只接下降邊緣。** 放開由去彈跳取樣時看到，不必多一個中斷來源。QEMU 兩種邊緣都會進中斷，正好用來驗「不該觸發的不會多算」。
+- **注入邊緣時先讓模擬器停在指定的時刻**（`scripts/inject_edges.py`）。直接從外部送的話，命令什麼時候到看的是真實時間，結果每次不同。
+- **按鍵時間表多了抖動版。** 彈跳最長 4 ms、雜訊最長 4 ms，都是假設值，真的按鍵要到 Step 9 才量得到。
 
 ### Step 6：讓故障看得見
 
@@ -510,6 +516,8 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - **D10 裸機韌體 `superloop` 留著，和 FreeRTOS 韌體 `rtos` 並存。** Step 2 的實機基線要用裸機版，Step 5 也要拿它對照。代價是每次多編一個韌體，而且毫秒時基要有兩份實作，因為 SysTick 只有一個，FreeRTOS 韌體要讓給核心。
 
 - **D11 多個 task 共用 UART：送一行的期間暫停排程器。** 不關中斷，因為板子送一行約 2 ms，會漏掉 SysTick；也還不用 mutex，那是 Step 7 的主題。代價是要切換 LED 時，得先等別人送完手上那一行；兩個 LED 同時到期時，後做的還要多等先做的那一行。照 115200 計算，板子上最多可能晚約 4 ms，超過 Step 9 的容差。Step 7 改成由單一 task 送之後，這個等待會消失，所以 Step 9 要用 Step 7 之後的韌體量。
+
+- **D12 去彈跳由中斷啟動、software timer 取樣，連續 5 次（5 ms）相同才承認。** 不在中斷裡去彈跳，因為中斷不能等；也不一直輪詢，沒有人按的時候 timer 是停的。代價是按著不放的期間每 1 ms 要醒來取樣一次。timer task 的優先權必須高於按鍵 task，否則「停止取樣」與「開始取樣」兩個命令會排錯順序，`app/button.c` 有編譯期檢查。
 
 ### 後備方案
 

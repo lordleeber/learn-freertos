@@ -118,6 +118,6 @@ void button_start(void)
     configASSERT(ok == pdPASS);
 
     /* 最後才打開中斷：它一進來就會用到上面的 queue。
-     * 建立 task 之後、排程器啟動之前，核心讓優先權 5 以下的中斷都先等著，所以這時還不會真的進來 */
+     * 建立 task 之後、排程器啟動之前，核心擋著優先權數字 5 以上的中斷，所以這時還不會真的進來 */
     board_button_irq_init(BUTTON_IRQ_PRIO);
 }
