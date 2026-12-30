@@ -1,0 +1,6 @@
+# setup.sh 下載的工具與第三方原始碼，不進 repo
+/.tools/
+/third_party/
+
+/build/
+__pycache__/

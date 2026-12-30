@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# 在 QEMU 跑一次韌體：依固定的時間表按按鍵、收 UART、交給 check_log.py 判定。
+#
+# 用法：scripts/sim_test.sh [輸出目錄]        預設 build/sim
+#
+# 環境變數（給測試腳本用，平常不必設）：
+#   SIM_LIMIT_S   最多跑幾秒（真實時間），預設 60
+#   SIM_UNTIL_MS  跑到模擬時間的第幾毫秒，預設是最後一次按鍵之後 1 秒
+#
+# 結束碼：0 通過；1 判定不通過或環境不對；2 逾時或 QEMU 中途結束；
+#         3 結束後還有殘留程序；130／143 被 Ctrl-C／SIGTERM 中斷
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+QEMU=$ROOT/.tools/qemu-arm/bin/qemu-system-arm
+FIRMWARE=$ROOT/build/qemu/firmware.bin
+LIMIT=${SIM_LIMIT_S:-60}
+
+[[ -x $QEMU ]] || { echo "sim: 找不到 QEMU，請先執行 scripts/setup.sh" >&2; exit 1; }
+[[ -f $FIRMWARE ]] || { echo "sim: 找不到 $FIRMWARE，請先編譯 qemu 韌體" >&2; exit 1; }
+
+mkdir -p "${1:-$ROOT/build/sim}"
+OUT=$(cd "${1:-$ROOT/build/sim}" && pwd)
+RUN=$(mktemp -d "${TMPDIR:-/tmp}/sim.XXXXXXXX") # 名稱唯一，pgrep 靠它認出這一次的程序
+pids=()
+
+cleanup() {
+    local code=$? pid
+    trap - EXIT INT TERM
+    # 平常殺整個 process group；若剛好在 setsid 生效之前被中斷，就只殺那個程序
+    for pid in "${pids[@]}"; do
+        kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    done
+    for _ in {1..30}; do
+        pgrep -f -- "$RUN" >/dev/null || break
+        sleep 0.1
+    done
+    if pgrep -f -- "$RUN" >/dev/null; then
+        for pid in "${pids[@]}"; do kill -KILL -- "-$pid" 2>/dev/null || true; done
+        sleep 0.2
+    fi
+    if pgrep -af -- "$RUN" >&2; then
+        echo "sim: 上面的程序沒有清掉" >&2
+        code=3
+    fi
+    rm -rf -- "$RUN"
+    exit "$code"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+python3 "$ROOT/scripts/presses.py" --seed 1 --count 20 --json "$OUT/presses.json" --hex "$RUN/presses.hex"
+UNTIL=${SIM_UNTIL_MS:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[-1][1] + 1000)' "$OUT/presses.json")}
+rm -f "$OUT/uart.log" "$OUT/qemu.log"
+mkfifo "$RUN/uart"
+
+# -icount：時間由執行的指令數換算，每次結果相同；sleep=off：閒置時直接跳到下一個中斷
+# 外面包一層 timeout，就算這支腳本被 SIGKILL，QEMU 也會自己結束
+setsid timeout -k 2 "$((LIMIT + 5))" "$QEMU" \
+    -M olimex-stm32-h405 -kernel "$FIRMWARE" -device loader,file="$RUN/presses.hex" \
+    -icount shift=3,align=off,sleep=off \
+    -display none -monitor none -serial stdio \
+    -d unimp,guest_errors -D "$OUT/qemu.log" \
+    </dev/null >"$RUN/uart" 2>"$OUT/qemu.stderr" &
+pids+=($!)
+setsid timeout -k 2 "$LIMIT" python3 "$ROOT/scripts/capture_uart.py" \
+    --until-ms "$UNTIL" --input "$RUN/uart" --out "$OUT/uart.log" &
+capture=$!
+pids+=("$capture")
+
+# 放到背景再 wait，收到訊號時 trap 才會馬上執行
+code=0
+wait "$capture" || code=$?
+if ((code != 0)); then
+    if ((code == 124)); then
+        echo "sim: 逾時，$LIMIT 秒內沒有跑到 $UNTIL ms。已收到的部分判定如下：" >&2
+        { python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" || true; } | tail -n 10 >&2
+    else
+        echo "sim: UART 紀錄沒有收完（capture 結束碼 $code）" >&2
+        cat "$OUT/qemu.stderr" >&2
+    fi
+    exit 2
+fi
+
+python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" --presses "$OUT/presses.json" \
+    --gpio-log "$OUT/qemu.log" --allow-missed-in-work

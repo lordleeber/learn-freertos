@@ -1,0 +1,21 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 22, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "firmware-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake"
+    },
+    { "name": "qemu", "inherits": "firmware-base", "cacheVariables": { "BOARD": "qemu" } },
+    { "name": "blackpill", "inherits": "firmware-base", "cacheVariables": { "BOARD": "blackpill" } },
+    { "name": "host", "generator": "Ninja", "binaryDir": "${sourceDir}/build/host" }
+  ],
+  "buildPresets": [
+    { "name": "qemu", "configurePreset": "qemu" },
+    { "name": "blackpill", "configurePreset": "blackpill" },
+    { "name": "host", "configurePreset": "host" }
+  ]
+}
