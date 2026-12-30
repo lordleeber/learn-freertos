@@ -4,7 +4,7 @@
 
 - 規劃方法：[`project-bootstrap`](https://github.com/poyilee1030/mySkills/blob/main/project-bootstrap/SKILL.md)。step-1 合併之後，每一步用 [`step-execution`](https://github.com/poyilee1030/mySkills/blob/main/step-execution/SKILL.md) 執行。
 - 本文版本與相容性的查證日期：**2026-12-30**，來源編號 `[n]` 對應文末「查證來源」。
-- **目前進度：Step 1、Step 3～7 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
+- **目前進度：Step 1、Step 3～8 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
 - 2026-12-30 改版：主板由 STM32F103C8T6 換成 Black Pill，模擬器由 Renode 換成 QEMU，並多了一步「上板總驗」（Step 9），理由見第 7 節 D6～D8。
 
 ## 1. 專案目標
@@ -379,15 +379,20 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 **目標**：判斷什麼時候不需要 queue。
 
-- [ ] 按鍵路徑做成可切換：queue 版與 notification 版
-- [ ] 量兩個版本的 SRAM 用量
-- [ ] 做出 notification 不適用的情況：處理太慢、連續多筆事件時，內容被覆蓋
-- [ ] 把暫時採用哪一種寫進決策記錄，Step 9 量完時間再定案
+- [x] 按鍵路徑做成可切換：queue 版與 notification 版
+- [x] 量兩個版本的 SRAM 用量
+- [x] 做出 notification 不適用的情況：處理太慢、連續多筆事件時，內容被覆蓋
+- [x] 把暫時採用哪一種寫進決策記錄，Step 9 量完時間再定案
 
 **驗收**
 
 - [PC] 連續多筆的測試：queue 版內容完整，notification 版如預期遺失內容，兩者都由 PC 端判定。
 - [PC] Step 5 的驗收用採用的版本重跑，仍然全過。
+
+**現況**：以上 [PC] 驗收在雲端的 QEMU 通過，數字在 [`docs/baseline.md`](docs/baseline.md)，教學頁是 [`docs/step08.html`](docs/step08.html)。實作時的決定：
+
+- **暫時採用 queue**（D15）。notification 在平常的情況一次都沒漏，但處理一慢就會丟內容，而且沒有人會說。
+- **連續多筆的測試用獨立的韌體 `burst_queue`／`burst_notify`**，和主程式用同一份 `app/link.c`。直接拿按鍵比不公平：button task 被擋住時，queue 版也會漏，因為取樣開始得太晚。這是 Step 5 的設計本身的限制，主程式的優先權不會讓它發生。
 
 ### Step 9：上板總驗
 
@@ -534,6 +539,8 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - **D13 stack 溢位用 MPU 擋，不只靠核心的檢查。** 核心只在換 task 時看最末端 16 bytes，跳過那一段或先弄壞核心都抓不到（Step 3 實測）。改成每次換 task 時，把新 task 的 stack 最低 128 bytes 設成唯讀。代價是每個 task 少 128～255 bytes 可用，而且每次換 task 多寫一個暫存器。單一函式的區域變數限制在 128 bytes 以內，由編譯選項檢查，否則一個函式就能整個跨過護欄。第三方程式庫不受這個檢查管，之後加入時要另外看。
 
 - **D14 事件先放進緩衝區，由低優先權的 log task 送出；滿了就丟，不等。** 等的話，急的 task 又會被 UART 拖住。丟掉會跳號，PC 端一定看得到，不會默默少一筆。緩衝區 1 KB，一次狀態回報約 300 bytes。log task 和阻塞工作同優先權，低於所有要準時的 task。上鎖仍用暫停排程器，但只剩組一行字與複製的時間。目前是輪詢送出，忙著等 UART 的時間會算在 log task 的 CPU 使用率上；改用 DMA 的話，留到 Step 10 之後再評估。
+
+- **D15 按鍵的訊息暫時維持用 queue，不換成 task notification。** 按鍵在乎內容與順序：邊緣、按下、放開都不能少。notification 只有一格，上一筆還沒收走就被蓋掉，而且沒有人會知道（連續送 95 筆只收到 57 筆）。它省下的是 96 bytes 的 heap，flash 反而多 576 bytes，因為別的地方仍然要用 queue。只想「叫醒某個 task」時才適合 notification，例如 log task 的 `s_wake`，目前沒有換。Step 9 在板子上量完兩個版本的反應時間後再定案。
 
 ### 後備方案
 

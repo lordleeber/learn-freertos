@@ -14,6 +14,7 @@
 | Step 5：按鍵走中斷、queue、task | 在 QEMU 上通過，同一台雲端機器。按 100 次收到 100 次，裸機是 88 次。抖動是假設值，還沒碰過真的按鍵 |
 | Step 6：故障回報與狀態回報 | 在 QEMU 上通過，同一台雲端機器。stack 護欄靠 CPU 的 MPU，還沒在真的晶片上驗過 |
 | Step 7：優先權反轉、UART 改由單一 task 送 | 在 QEMU 上通過，同一台雲端機器。只比趨勢，毫秒數不代表板子 |
+| Step 8：比較 queue 與 task notification | 在 QEMU 上通過，同一台雲端機器。按鍵暫時維持用 queue，等 Step 9 量完時間再定案 |
 | 在 Black Pill 上執行 | **還沒有。** `blackpill` 的韌體只編譯過，沒有燒進任何板子 |
 
 每個板子都有三個韌體，數字都在 [docs/baseline.md](docs/baseline.md)：

@@ -35,6 +35,7 @@ show() { sed -n 's/^\(按鍵 [^[]*次\).*/\1/p; /^EXTI/p' "$WORK/$1.out"; }
 for name in notify_idle queue_slow notify_slow; do
     echo "== $name"
     show "$name"
+    echo "韌體認定按下 $(grep -c ',BTN,1' "$WORK/$name.sim/uart.log") 次、放開 $(grep -c ',BTN,0' "$WORK/$name.sim/uart.log") 次"
 done
 for name in notify_idle queue_slow; do
     [[ $(<"$WORK/$name.code") == 0 ]] || { tail -n 20 "$WORK/$name.out" >&2; fail "$name：應該通過"; }
