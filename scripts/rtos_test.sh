@@ -14,7 +14,7 @@ for elf in "$ROOT"/build/{qemu,blackpill}/{superloop,rtos}.elf; do
 done
 
 SIM_FIRMWARE=$ROOT/build/qemu/rtos.bin SIM_UNTIL_MS=60001 \
-    "$ROOT/scripts/sim_test.sh" "${1:-$ROOT/build/sim-rtos}" --beat-ms 500 --led-ms 200,700 --count-ms 60000
+    "$ROOT/scripts/sim_test.sh" "${1:-$ROOT/build/sim-rtos}" --beat-ms 500 --led-ms 200,700 --count-ms 60000 --min-status 12
 
 # text 含常數與向量表；data 在 flash 存初值、在 SRAM 執行，所以兩邊都要算；bss 含保留給中斷的 2 KB stack
 for board in qemu blackpill; do

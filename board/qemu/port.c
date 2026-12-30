@@ -1,7 +1,8 @@
 /* QEMU 的 olimex-stm32-h405（STM32F405）。
  *
- * 和 Black Pill 不同的地方只有兩個，原因見 ROADMAP 2.3 節：
+ * 和 Black Pill 不同的地方只有三個，原因見 ROADMAP 2.3 節：
  * - 時脈固定 168 MHz，PLL 的就緒旗標永遠不會變成 1，所以不碰 RCC。
+ * - 計時器的頻率和 CPU 時脈無關。
  * - GPIO 沒有模型，讀取永遠是 0，所以按鍵準位改由 PC 端給的時間表決定。
  */
 #include "board.h"
@@ -29,6 +30,11 @@ const char port_name[] = "qemu-h405";
 uint32_t port_clock_init(void)
 {
     return 168000000u;
+}
+
+uint32_t port_timer_hz(void)
+{
+    return 1000000000u; /* 這個模型的計時器固定 1 GHz，和 CPU 的 168 MHz 無關 */
 }
 
 bool port_button_pressed(void)

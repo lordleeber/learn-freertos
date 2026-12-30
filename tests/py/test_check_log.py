@@ -410,6 +410,93 @@ class Asserts(unittest.TestCase):
         self.assertTrue(any("port.c:888" in e for e in errors))
 
 
+class Faults(unittest.TestCase):
+    """FAULT 說種類與 task，後面跟著這一種的細節，然後就停住。"""
+
+    STACK = [(900, "FAULT", "STACK", "culprit"), (900, "REGS", "08001234", "08000abd"),
+             (900, "FSR", "00000082", "40000000", "20000410")]
+    CPU = [(900, "FAULT", "CPU", "culprit"), *STACK[1:]]
+    HEAP = [(900, "FAULT", "HEAP", "culprit"), (900, "HEAP", 8728, 8700)]
+    ASSERT = [(900, "FAULT", "ASSERT", "culprit"), (900, "ASSERT", "work.c", 12)]
+
+    def errs(self, events, **kw):
+        return cl.check(log(BOOT, *events), **kw).errors
+
+    def test_each_kind_is_recognised_with_its_task(self):
+        for kind in ("STACK", "CPU", "HEAP", "ASSERT"):
+            with self.subTest(kind):
+                self.assertEqual(self.errs(getattr(self, kind), expect_fault=f"{kind}:culprit"), [])
+
+    def test_fault_is_an_error_unless_expected(self):
+        for kind in ("STACK", "CPU", "HEAP", "ASSERT"):
+            with self.subTest(kind):
+                self.assertTrue(any(kind in e and "culprit" in e for e in self.errs(getattr(self, kind))))
+
+    def test_wrong_kind_or_wrong_task_fails(self):
+        self.assertTrue(self.errs(self.STACK, expect_fault="CPU:culprit"))
+        self.assertTrue(self.errs(self.STACK, expect_fault="STACK:work"))
+
+    def test_no_fault_when_one_is_expected_fails(self):
+        self.assertTrue(self.errs([(500, "BEAT", 0)], expect_fault="STACK:culprit"))
+
+    def test_details_must_follow_and_match_the_kind(self):
+        self.assertTrue(any("細節" in e for e in self.errs(self.STACK[:1], expect_fault="STACK:culprit")))
+        self.assertTrue(any("細節" in e for e in self.errs([self.STACK[0], self.HEAP[1]], expect_fault="STACK:culprit")))
+
+    def test_firmware_must_stop_after_the_details(self):
+        self.assertTrue(any("沒有停住" in e for e in
+                            self.errs([*self.STACK, (1000, "BEAT", 0)], expect_fault="STACK:culprit")))
+
+    def test_expected_assert_still_checks_the_line_and_accepts_the_fault_header(self):
+        self.assertEqual(self.errs(self.ASSERT, expect_assert="work.c:12"), [])
+        self.assertTrue(self.errs(self.ASSERT, expect_assert="work.c:13"))
+
+    def test_registers_must_be_eight_hex_digits(self):
+        bad = [self.STACK[0], (900, "REGS", "8001234", "08000abd"), self.STACK[2]]
+        self.assertTrue(any("參數" in e for e in self.errs(bad, expect_fault="STACK:culprit")))
+
+
+class Status(unittest.TestCase):
+    """STAT 開頭，後面每個 task 一行 TASK。"""
+
+    @staticmethod
+    def report(ms, work=150000, idle=849000, margin=400, n=2, window=1000000):
+        return [(ms, "STAT", window, n, 8728, 8700), (ms, "TASK", "work", margin, work), (ms, "TASK", "IDLE", 300, idle)]
+
+    def run_(self, *reports, **kw):
+        kw.setdefault("min_status", 2)
+        return cl.check(log(BOOT, *(e for r in reports for e in r)), **kw)
+
+    def test_two_good_reports_pass(self):
+        r = self.run_(self.report(1000), self.report(2000, margin=380))
+        self.assertEqual(r.errors, [])
+        self.assertEqual(r.tasks["work"], (380, 15.0, 15.0))  # 最小餘裕、CPU 最低與最高 %
+
+    def test_too_few_reports_fail(self):
+        self.assertTrue(any("狀態回報" in e for e in self.run_(self.report(1000)).errors))
+
+    def test_cpu_total_must_be_100_percent_within_1(self):
+        self.assertTrue(any("CPU" in e for e in self.run_(self.report(1000), self.report(2000, idle=835000)).errors))
+        self.assertTrue(any("CPU" in e for e in self.run_(self.report(1000), self.report(2000, idle=865000)).errors))
+
+    def test_no_stack_left_fails(self):
+        self.assertTrue(any("stack" in e for e in self.run_(self.report(1000), self.report(2000, margin=0)).errors))
+
+    def test_missing_task_line_fails(self):
+        self.assertTrue(any("少了" in e for e in self.run_(self.report(1000, n=3), self.report(2000), self.report(3000)).errors))
+
+    def test_report_cut_off_by_the_end_of_the_log_is_not_counted(self):
+        r = self.run_(self.report(1000), self.report(2000), self.report(3000)[:2])
+        self.assertEqual(r.errors, [])
+
+    def test_task_line_without_a_header_fails(self):
+        self.assertTrue(self.run_(self.report(1000), self.report(2000), [(2500, "TASK", "work", 1, 1), (2600, "BEAT", 0)]).errors)
+
+    def test_other_tasks_may_send_events_in_between(self):
+        a, b = self.report(1000), self.report(2000)
+        self.assertEqual(self.run_(a, [b[0], (2000, "BEAT", 0), *b[1:]]).errors, [])
+
+
 class Fpu(unittest.TestCase):
     # 31 個暫存器從 1～31 開始，每圈各加 step：496 + 31 * step * rounds
     GOOD = [(6, "FPU", 0, 1, 20000, 620496), (9, "FPU", 1, 2, 20000, 1240496)]

@@ -52,20 +52,73 @@ void event_boot(void)
     send(&m);
 }
 
+void event_task(const char *name, uint32_t stack_left, uint32_t cpu_us)
+{
+    char buf[PROTO_LINE_MAX + 1u];
+    proto_msg m;
+
+    event_lock();
+    proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), "TASK");
+    proto_str(&m, name);
+    proto_u32(&m, stack_left);
+    proto_u32(&m, cpu_us);
+    send(&m);
+    event_unlock();
+}
+
+void event_fault(const char *kind, const char *task)
+{
+    char buf[PROTO_LINE_MAX + 1u];
+    proto_msg m;
+
+    if (s_writing) { /* 有人送到一半就出事了，先結束那一行 */
+        board_uart_write("\n", 1);
+    }
+    proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), "FAULT");
+    proto_str(&m, kind);
+    proto_str(&m, task);
+    send(&m);
+}
+
 void event_assert(const char *file, uint32_t line)
 {
     char buf[PROTO_LINE_MAX + 1u];
     proto_msg m;
     size_t len = strlen(file);
 
-    if (s_writing) {
-        board_uart_write("\n", 1);
-    }
     if (len > ASSERT_FILE_MAX) {
         file += len - ASSERT_FILE_MAX; /* 太長就留尾巴，至少送得出去 */
     }
     proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), "ASSERT");
     proto_str(&m, file);
     proto_u32(&m, line);
+    send(&m);
+}
+
+void event_regs(uint32_t pc, uint32_t lr, uint32_t cfsr, uint32_t hfsr, uint32_t address)
+{
+    char buf[PROTO_LINE_MAX + 1u];
+    proto_msg m;
+
+    /* 五個暫存器放不進一行 64 個字元，所以分兩行 */
+    proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), "REGS");
+    proto_hex32(&m, pc);
+    proto_hex32(&m, lr);
+    send(&m);
+    proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), "FSR");
+    proto_hex32(&m, cfsr);
+    proto_hex32(&m, hfsr);
+    proto_hex32(&m, address);
+    send(&m);
+}
+
+void event_heap(uint32_t free_now, uint32_t free_min)
+{
+    char buf[PROTO_LINE_MAX + 1u];
+    proto_msg m;
+
+    proto_begin(&m, buf, sizeof buf, s_seq, board_millis(), "HEAP");
+    proto_u32(&m, free_now);
+    proto_u32(&m, free_min);
     send(&m);
 }

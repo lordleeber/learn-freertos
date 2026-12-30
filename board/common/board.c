@@ -59,6 +59,21 @@ uint32_t board_hclk_hz(void)
     return s_hclk_hz;
 }
 
+void board_us_init(void)
+{
+    RCC->APB1ENR |= RCC_APB1ENR_TIM5EN;
+    (void)RCC->APB1ENR;
+    TIM5->PSC = port_timer_hz() / 1000000u - 1u; /* 除頻之後每 1 微秒加 1 */
+    TIM5->ARR = 0xFFFFFFFFu;                     /* TIM5 是 32 位元的，數到底才歸零 */
+    TIM5->EGR = TIM_EGR_UG;                      /* 讓上面的除頻馬上生效，計數也從 0 開始 */
+    TIM5->CR1 = TIM_CR1_CEN;
+}
+
+uint32_t board_us(void)
+{
+    return TIM5->CNT;
+}
+
 void board_idle(void)
 {
     __WFI();

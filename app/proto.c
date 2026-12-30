@@ -47,6 +47,14 @@ void proto_u32(proto_msg *m, uint32_t value)
     put_u32(m, value);
 }
 
+void proto_hex32(proto_msg *m, uint32_t value)
+{
+    put(m, ',');
+    for (int shift = 28; shift >= 0; shift -= 4) {
+        put(m, "0123456789abcdef"[(value >> shift) & 0xFu]);
+    }
+}
+
 void proto_str(proto_msg *m, const char *text)
 {
     put(m, ',');
