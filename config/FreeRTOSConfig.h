@@ -97,7 +97,7 @@
 /* ---- 目前用不到的功能 ---- */
 
 #define configUSE_EVENT_GROUPS 0
-#define configUSE_STREAM_BUFFERS 0 /* Step 10 才打開 */
+#define configUSE_STREAM_BUFFERS 0 /* Step 10a 才打開 */
 #define configUSE_CO_ROUTINES 0
 
 /* ---- API 開關：1 才會編進來 ---- */
