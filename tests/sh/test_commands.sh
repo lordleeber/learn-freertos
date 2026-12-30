@@ -52,7 +52,7 @@ faults() {
     local kind
     variant fault FAULT_COMMAND=1
     for kind in "${KINDS[@]}"; do
-        "$COMMANDS" --count 1 --text "fault ${kind%:*}" --json "$WORK/fault_${kind%:*}.json"
+        "$COMMANDS" --text "fault ${kind%:*}" --json "$WORK/fault_${kind%:*}.json"
         sim "fault_${kind%:*}" "$WORK/fault/rtos.bin" --expect-fault "${kind#*:}:culprit"
     done
 }

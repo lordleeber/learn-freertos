@@ -15,7 +15,7 @@
 </head>
 <body>
 <div class="page">
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step07.html">← 第 7 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step07.html">← 第 7 步</a><a class="next" href="step10a.html">第 10a 步 →</a></nav>
 
 <span class="badge">Step 8</span>
 <h1>什麼時候不需要 queue</h1>
@@ -165,7 +165,7 @@ scripts/test_all.sh</pre></div>
 <details><summary>log task 的 s_wake 換成 notification，會不會丟事件？</summary><p>不會。事件本身在緩衝區裡，通知只是「醒來看看」。log task 醒來會一直送到緩衝區空了才睡，所以好幾次通知合併成一次也沒關係。</p></details>
 <details><summary>為什麼 EXTI 那一行的「丟掉」一直是 0，還是知道有東西不見？</summary><p>因為中斷收下 317 個，task 只處理了 290 個，也沒有還在排隊的。兩邊各自計數再相減，才看得出來。</p></details>
 
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step07.html">← 第 7 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step07.html">← 第 7 步</a><a class="next" href="step10a.html">第 10a 步 →</a></nav>
 </div>
 <script>
 /* 規則和 tests/fw/burst.c 相同：每 1 ms 先送，再看收的人有沒有空 */

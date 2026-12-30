@@ -76,13 +76,13 @@ def flood(count):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--count", type=int, required=True, help="有回應的命令一共幾條，含最後的 stat")
+    ap.add_argument("--count", type=int, default=1000, help="有回應的命令一共幾條，含最後的 stat，預設 1000")
     ap.add_argument("--flood", action="store_true", help="只有 led，拿來送到韌體來不及收")
-    ap.add_argument("--text", help="不用亂數，改送這一段文字，例如 'fault stack'；不核對回應時用")
+    ap.add_argument("--text", nargs="+", metavar="命令", help="不用亂數，改送這幾條，例如 --text help 'led 100'；不核對回應時用")
     ap.add_argument("--json", type=Path, required=True)
     a = ap.parse_args()
     if a.text:
-        out = [[a.text + "\n", ["?", "?", 0]]]
+        out = [[text + "\n", ["?", "?", 0]] for text in a.text]
     else:
         out = flood(a.count) if a.flood else mixed(random.Random(a.seed), a.count)
     a.json.write_text(json.dumps(out))

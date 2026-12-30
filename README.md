@@ -15,12 +15,13 @@
 | Step 6：故障回報與狀態回報 | 在 QEMU 上通過，同一台雲端機器。stack 護欄靠 CPU 的 MPU，還沒在真的晶片上驗過 |
 | Step 7：優先權反轉、UART 改由單一 task 送 | 在 QEMU 上通過，同一台雲端機器。只比趨勢，毫秒數不代表板子 |
 | Step 8：比較 queue 與 task notification | 在 QEMU 上通過，同一台雲端機器。按鍵暫時維持用 queue，等 Step 9 量完時間再定案 |
+| Step 10a：UART 命令列 | 在 QEMU 上通過，同一台雲端機器。送 1,000 條命令，1,000 個回應都正確。DMA 接收與板子上的壓力測試是 Step 10b，**還沒做** |
 | 在 Black Pill 上執行 | **還沒有。** `blackpill` 的韌體只編譯過，沒有燒進任何板子 |
 
 每個板子都有三個韌體，數字都在 [docs/baseline.md](docs/baseline.md)：
 
 - `superloop`：沒有 FreeRTOS 的裸機版本，會漏接按鍵。這是故意留著的對照組。
-- `rtos`：有 FreeRTOS，目前有兩個 LED、心跳、按鍵、阻塞工作、狀態回報與送 UART 七個 task。按鍵由中斷接住，出事時會自己報出種類與 task。後面的 step 都加在它上面。
+- `rtos`：有 FreeRTOS，目前有兩個 LED、心跳、按鍵、阻塞工作、狀態回報、收命令與送 UART 八個 task。按鍵由中斷接住，出事時會自己報出種類與 task。後面的 step 都加在它上面。
 - `inversion`：優先權反轉的實驗，只有三個 task 搶同一個鎖。
 
 教學頁在 [docs/index.html](docs/index.html)。GitHub 只會顯示原始碼，請 clone 之後用瀏覽器打開。
@@ -51,9 +52,10 @@ scripts/sim_test.sh                                           # 只跑裸機基�
 scripts/rtos_test.sh                                          # 只跑 FreeRTOS 韌體，並列出韌體大小
 tests/sh/test_inversion.sh                                    # 優先權反轉：semaphore 與 mutex 各跑兩次
 scripts/button_test.sh                                        # 從模擬器外部按 100 次按鍵
+scripts/command_test.sh                                       # 送 1,000 條命令，逐筆核對回應
 ```
 
-紀錄分別放在 `build/sim/`、`build/sim-rtos/` 與 `build/sim-btn/`：`uart.log` 是韌體送出的事件，`qemu.log` 是模擬器記下的暫存器存取。
+紀錄分別放在 `build/sim/`、`build/sim-rtos/`、`build/sim-btn/` 與 `build/sim-cmd/`：`uart.log` 是韌體送出的事件，`qemu.log` 是模擬器記下的暫存器存取。
 
 ## 兩種板子
 
@@ -65,12 +67,12 @@ QEMU 沒有 F411，用的是相近的 STM32F405。同一份原始碼替模擬器
 
 | 目錄 | 內容 |
 |---|---|
-| `app/` | 應用程式。`proto.c`、`ring.c`、`debounce.c` 是純邏輯，可以在 PC 上測 |
+| `app/` | 應用程式。`proto.c`、`ring.c`、`debounce.c`、`cmdline.c` 是純邏輯，可以在 PC 上測 |
 | `config/` | FreeRTOS 核心的設定 |
 | `board/` | 硬體層與連結腳本 |
 | `scripts/` | 安裝、模擬、判定 |
 | `tests/` | 單元測試與腳本測試 |
-| `docs/` | [教學頁](docs/index.html)、[UART 事件格式](docs/protocol.md)、[基線與踩坑](docs/baseline.md) |
+| `docs/` | [教學頁](docs/index.html)、[UART 事件與命令的格式](docs/protocol.md)、[基線與踩坑](docs/baseline.md) |
 
 ## 授權
 

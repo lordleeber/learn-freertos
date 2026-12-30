@@ -367,11 +367,10 @@ def _check_commands(res, sent, expect_lost):
     if usage != helps * HELP_LINES:
         res.errors.append(f"{helps} 次 help 應該列出 {helps * HELP_LINES} 行，實際 {usage} 行")
 
-    reports = [r for r in res.records if r.evt == "RX"]
-    if not reports:
+    if not res.rx:
         res.errors.append("沒有收到任何 RX 回報")
         return
-    res.rx = received, dropped, overruns = tuple(map(int, reports[-1].args))
+    received, dropped, overruns = res.rx
     total = sum(len(text.encode("latin-1")) for text, _ in sent)
     if received != total and not overruns:  # 硬體漏掉的字，韌體不知道有幾個
         res.errors.append(f"PC 送了 {total} bytes，韌體說收到 {received} bytes")
@@ -576,6 +575,7 @@ def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=No
     _check_race(res, min_race)
     _check_inversion(res, inversion, min_rounds)
     _check_burst(res, burst)
+    res.rx = next((tuple(map(int, r.args)) for r in reversed(res.records) if r.evt == "RX"), None)
     if commands is not None:
         _check_commands(res, commands, expect_lost)
     if beat_ms is not None:
