@@ -217,12 +217,12 @@ grep -o 'taking pending nonsecure exception 1[145]' /tmp/int.log | uniq -c | sed
 <div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu &gt;/dev/null
 cmake --build --preset qemu --target freertos_kernel</pre></div>
 <div class="out"><p>實際輸出</p><pre>[1/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/croutine.c.obj
-[2/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/stream_buffer.c.obj
-[3/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/event_groups.c.obj
-[4/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/list.c.obj
-[5/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/timers.c.obj
-[6/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/portable/MemMang/heap_4.c.obj <b class="mk">②</b>
-[7/10] Building C object freertos-kernel/portable/CMakeFiles/freertos_kernel_port.dir/GCC/ARM_CM4F/port.c.obj <b class="mk">①</b>
+[2/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/event_groups.c.obj
+[3/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/stream_buffer.c.obj
+[4/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/timers.c.obj
+[5/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/list.c.obj
+[6/10] Building C object freertos-kernel/portable/CMakeFiles/freertos_kernel_port.dir/GCC/ARM_CM4F/port.c.obj <b class="mk">①</b>
+[7/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/portable/MemMang/heap_4.c.obj <b class="mk">②</b>
 [8/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/queue.c.obj
 [9/10] Building C object freertos-kernel/CMakeFiles/freertos_kernel.dir/tasks.c.obj <b class="mk">③</b>
 [10/10] Linking C static library freertos-kernel/libfreertos_kernel.a</pre></div>
@@ -235,7 +235,7 @@ cmake --build --preset qemu --target freertos_kernel</pre></div>
 
 <h3>我們只告訴核心三件事</h3>
 <p>核心自帶 <code>CMakeLists.txt</code>，它不知道的只有：設定檔在哪裡、用哪個 port、用哪個 heap。port 是核心裡和 CPU、編譯器有關的那一小部分，其餘程式碼在每個平台都相同。</p>
-<figure class="code" data-rev="WORK"><p class="cap"><b>cmake/firmware.cmake:18–23</b> 給核心的設定</p><pre><span class="ln" data-n="18">add_library(freertos_config INTERFACE)</span><span class="ln" data-n="19">target_include_directories(freertos_config INTERFACE <i class="str">"${RTOS_CONFIG_DIR}"</i> app board)</span><span class="ln" data-n="20">target_compile_options(freertos_config INTERFACE ${CODEGEN_FLAGS})</span><span class="ln hl" data-n="21">set(FREERTOS_PORT GCC_ARM_CM4F CACHE STRING <i class="str">""</i>)</span><span class="ln hl" data-n="22">set(FREERTOS_HEAP 4 CACHE STRING <i class="str">""</i>)</span><span class="ln" data-n="23">add_subdirectory(<i class="str">"${THIRD_PARTY}/freertos-kernel"</i> freertos-kernel EXCLUDE_FROM_ALL)</span></pre></figure>
+<figure class="code" data-rev="dbdafec389ab3fb3b86a8e98fc4ef51909d50732"><p class="cap"><b>cmake/firmware.cmake:18–23</b> 給核心的設定</p><pre><span class="ln" data-n="18">add_library(freertos_config INTERFACE)</span><span class="ln" data-n="19">target_include_directories(freertos_config INTERFACE <i class="str">"${RTOS_CONFIG_DIR}"</i> app board)</span><span class="ln" data-n="20">target_compile_options(freertos_config INTERFACE ${CODEGEN_FLAGS})</span><span class="ln hl" data-n="21">set(FREERTOS_PORT GCC_ARM_CM4F CACHE STRING <i class="str">""</i>)</span><span class="ln hl" data-n="22">set(FREERTOS_HEAP 4 CACHE STRING <i class="str">""</i>)</span><span class="ln" data-n="23">add_subdirectory(<i class="str">"${THIRD_PARTY}/freertos-kernel"</i> freertos-kernel EXCLUDE_FROM_ALL)</span></pre></figure>
 <table>
 <thead><tr><th>要給的東西</th><th>這裡填什麼</th><th>意思</th></tr></thead>
 <tbody>
@@ -265,7 +265,7 @@ rtos：SysTick 重載值 167999，每 1 ms 一次 tick <b class="mk">①</b></pr
 </ol>
 
 <h3>時脈：填錯了，UART 紀錄看不出來</h3>
-<figure class="code" data-rev="WORK"><p class="cap"><b>config/FreeRTOSConfig.h:15–18</b> tick 的來源</p><pre><span class="ln" data-n="15"><i class="cmt">/* SysTick 的重載值由它換算。用函式問硬體層，QEMU 的 168 MHz、板子現在的 16 MHz、</i></span><span class="ln" data-n="16"><i class="cmt"> * Step 2 之後的 100 MHz 都不必改這裡。核心在啟動排程器時才讀，那時 board_init() 已經跑過。 */</i></span><span class="ln hl" data-n="17"><i class="pre">#define</i> configCPU_CLOCK_HZ    (board_hclk_hz())</span><span class="ln" data-n="18"><i class="pre">#define</i> configTICK_RATE_HZ    <i class="num">1000</i> <i class="cmt">/* 一個 tick 剛好 1 ms，board_millis() 靠這一點 */</i></span></pre></figure>
+<figure class="code" data-rev="dbdafec389ab3fb3b86a8e98fc4ef51909d50732"><p class="cap"><b>config/FreeRTOSConfig.h:15–18</b> tick 的來源</p><pre><span class="ln" data-n="15"><i class="cmt">/* SysTick 的重載值由它換算。用函式問硬體層，QEMU 的 168 MHz、板子現在的 16 MHz、</i></span><span class="ln" data-n="16"><i class="cmt"> * Step 2 之後的 100 MHz 都不必改這裡。核心在啟動排程器時才讀，那時 board_init() 已經跑過。 */</i></span><span class="ln hl" data-n="17"><i class="pre">#define</i> configCPU_CLOCK_HZ    (board_hclk_hz())</span><span class="ln" data-n="18"><i class="pre">#define</i> configTICK_RATE_HZ    <i class="num">1000</i> <i class="cmt">/* 一個 tick 剛好 1 ms，board_millis() 靠這一點 */</i></span></pre></figure>
 <p>我們另外試過把它寫死成 16 MHz。結果 60 秒的心跳判定<strong class="bad">照樣通過</strong>：韌體的毫秒數就是 tick 數，時脈錯了，整份紀錄一起變快，自己和自己比永遠一致。所以上面那個測試不看 UART，直接從模擬器讀硬體暫存器。</p>
 
 <h3>優先權：5 要寫成 5 &lt;&lt; 4</h3>
@@ -295,7 +295,7 @@ rtos：SysTick 重載值 167999，每 1 ms 一次 tick <b class="mk">①</b></pr
 </svg>
 <figcaption>圖 3.2　忘了左移，5 就掉進硬體沒有做的那一半，效果和填 0 一樣：critical section 形同虛設。</figcaption>
 </figure>
-<figure class="code" data-rev="WORK"><p class="cap"><b>config/FreeRTOSConfig.h:37–42</b> 這個值和它的理由</p><pre><span class="ln" data-n="37"><i class="cmt">/* F4 只實作優先權暫存器 8 位元裡的高 4 位（__NVIC_PRIO_BITS = 4），所以優先權 5 在暫存器裡</i></span><span class="ln" data-n="38"><i class="cmt"> * 是 5 &lt;&lt; 4 = 0x50。忘了左移時，5 只落在沒有實作的低 4 位，讀回來是 0。</i></span><span class="ln" data-n="39"><i class="cmt"> * 核心進入 critical section 時會把這個值寫進 BASEPRI，擋下優先權 5～15 的中斷。</i></span><span class="ln" data-n="40"><i class="cmt"> * 填 0 代表「一個都不擋」，核心會停在 assert。</i></span><span class="ln" data-n="41"><i class="cmt"> * 之後要在 ISR 裡呼叫 FreeRTOS 的 ...FromISR()，那個中斷的優先權數字必須 &gt;= 5。 */</i></span><span class="ln hl" data-n="42"><i class="pre">#define</i> configMAX_SYSCALL_INTERRUPT_PRIORITY (<i class="num">5</i> &lt;&lt; <i class="num">4</i>)</span></pre></figure>
+<figure class="code" data-rev="dbdafec389ab3fb3b86a8e98fc4ef51909d50732"><p class="cap"><b>config/FreeRTOSConfig.h:37–42</b> 這個值和它的理由</p><pre><span class="ln" data-n="37"><i class="cmt">/* F4 只實作優先權暫存器 8 位元裡的高 4 位（__NVIC_PRIO_BITS = 4），所以優先權 5 在暫存器裡</i></span><span class="ln" data-n="38"><i class="cmt"> * 是 5 &lt;&lt; 4 = 0x50。忘了左移時，5 只落在沒有實作的低 4 位，讀回來是 0。</i></span><span class="ln" data-n="39"><i class="cmt"> * 核心進入 critical section 時會把這個值寫進 BASEPRI，擋下優先權 5～15 的中斷。</i></span><span class="ln" data-n="40"><i class="cmt"> * 填 0 代表「一個都不擋」，核心會停在 assert。</i></span><span class="ln" data-n="41"><i class="cmt"> * 之後要在 ISR 裡呼叫 FreeRTOS 的 ...FromISR()，那個中斷的優先權數字必須 &gt;= 5。 */</i></span><span class="ln hl" data-n="42"><i class="pre">#define</i> configMAX_SYSCALL_INTERRUPT_PRIORITY (<i class="num">5</i> &lt;&lt; <i class="num">4</i>)</span></pre></figure>
 
 <h2 id="s5">3.5　把 SVC、PendSV、SysTick 接到核心</h2>
 <h3>先跑一次：看三個 handler 的位址</h3>
@@ -342,11 +342,11 @@ rtos
 </figure>
 
 <h3>三行 #define 就是全部的接線</h3>
-<figure class="code" data-rev="WORK"><p class="cap"><b>config/FreeRTOSConfig.h:44–50</b> 用改名接線</p><pre><span class="ln" data-n="44"><i class="cmt">/* 把核心的三個 handler 改成向量表裡的名字，連結時就會取代啟動檔裡的空殼。</i></span><span class="ln" data-n="45"><i class="cmt"> * SVC 啟動第一個 task，PendSV 切換 task，SysTick 產生 tick。 */</i></span><span class="ln hl" data-n="46"><i class="pre">#define</i> vPortSVCHandler SVC_Handler</span><span class="ln hl" data-n="47"><i class="pre">#define</i> xPortPendSVHandler PendSV_Handler</span><span class="ln hl" data-n="48"><i class="pre">#define</i> xPortSysTickHandler SysTick_Handler</span><span class="ln" data-n="49"><i class="cmt">/* 啟動排程器前，核對向量表的 SVC 與 PendSV 兩格真的指到核心。SysTick 不在核對範圍內 */</i></span><span class="ln" data-n="50"><i class="pre">#define</i> configCHECK_HANDLER_INSTALLATION <i class="num">1</i></span></pre></figure>
+<figure class="code" data-rev="dbdafec389ab3fb3b86a8e98fc4ef51909d50732"><p class="cap"><b>config/FreeRTOSConfig.h:44–50</b> 用改名接線</p><pre><span class="ln" data-n="44"><i class="cmt">/* 把核心的三個 handler 改成向量表裡的名字，連結時就會取代啟動檔裡的空殼。</i></span><span class="ln" data-n="45"><i class="cmt"> * SVC 啟動第一個 task，PendSV 切換 task，SysTick 產生 tick。 */</i></span><span class="ln hl" data-n="46"><i class="pre">#define</i> vPortSVCHandler SVC_Handler</span><span class="ln hl" data-n="47"><i class="pre">#define</i> xPortPendSVHandler PendSV_Handler</span><span class="ln hl" data-n="48"><i class="pre">#define</i> xPortSysTickHandler SysTick_Handler</span><span class="ln" data-n="49"><i class="cmt">/* 啟動排程器前，核對向量表的 SVC 與 PendSV 兩格真的指到核心。SysTick 不在核對範圍內 */</i></span><span class="ln" data-n="50"><i class="pre">#define</i> configCHECK_HANDLER_INSTALLATION <i class="num">1</i></span></pre></figure>
 
 <h3>SysTick 只有一個，所以毫秒數要改向核心要</h3>
 <p>第 1 步自己寫了 <code>SysTick_Handler</code>，現在核心也要提供同名函式，兩個不能同時存在。於是毫秒時基拆成兩份實作，各韌體只連結其中一份，應用程式呼叫的 <code>board_millis()</code> 不變。</p>
-<figure class="code" data-rev="WORK"><p class="cap"><b>board/common/time_freertos.c:16–22</b> FreeRTOS 韌體的毫秒數</p><pre><span class="ln" data-n="16"><i class="type">uint32_t</i> board_millis(<i class="kw">void</i>)</span><span class="ln" data-n="17">{</span><span class="ln" data-n="18">    <i class="cmt">/* 照規定 ISR 裡要用 xTaskGetTickCountFromISR()，但那一版會檢查中斷優先權並可能 assert，</i></span><span class="ln" data-n="19"><i class="cmt">     * 而 assert 送事件時也要讀時間，會變成遞迴。</i></span><span class="ln" data-n="20"><i class="cmt">     * 這個 port 的 tick 是 32 位元，讀一次就完整，所以兩種情況都用這一個。 */</i></span><span class="ln hl" data-n="21">    <i class="kw">return</i> xTaskGetTickCount();</span><span class="ln" data-n="22">}</span></pre></figure>
+<figure class="code" data-rev="dbdafec389ab3fb3b86a8e98fc4ef51909d50732"><p class="cap"><b>board/common/time_freertos.c:16–22</b> FreeRTOS 韌體的毫秒數</p><pre><span class="ln" data-n="16"><i class="type">uint32_t</i> board_millis(<i class="kw">void</i>)</span><span class="ln" data-n="17">{</span><span class="ln" data-n="18">    <i class="cmt">/* 照規定 ISR 裡要用 xTaskGetTickCountFromISR()，但那一版會檢查中斷優先權並可能 assert，</i></span><span class="ln" data-n="19"><i class="cmt">     * 而 assert 送事件時也要讀時間，會變成遞迴。</i></span><span class="ln" data-n="20"><i class="cmt">     * 這個 port 的 tick 是 32 位元，讀一次就完整，所以兩種情況都用這一個。 */</i></span><span class="ln hl" data-n="21">    <i class="kw">return</i> xTaskGetTickCount();</span><span class="ln" data-n="22">}</span></pre></figure>
 
 <h2 id="s6">3.6　心跳 task 從建立到送出第一筆</h2>
 <h3>先跑一次：模擬 60 秒</h3>
@@ -393,7 +393,7 @@ $3,1500,BEAT,2*3B</pre></div>
 <p>最後那句有實際影響：<strong class="term">不要把 main() 裡區域變數的位址交給 task</strong>。排程器啟動後，那塊記憶體會被中斷覆寫。要交就宣告成 <code>static</code>，<code>tests/fw/fpu_test.c</code> 的 <code>jobs</code> 就是這樣寫的。</p>
 
 <h3>心跳 task 本身</h3>
-<figure class="code" data-rev="WORK"><p class="cap"><b>app/heartbeat.c:10–21</b> task 就是一個不返回的函式</p><pre><span class="ln" data-n="10"><i class="kw">static</i> <i class="kw">void</i> heartbeat_task(<i class="kw">void</i> *arg)</span><span class="ln" data-n="11">{</span><span class="ln" data-n="12">    <i class="type">TickType_t</i> woke = xTaskGetTickCount();</span><span class="ln" data-n="13"></span><span class="ln" data-n="14">    (<i class="kw">void</i>)arg;</span><span class="ln" data-n="15">    <i class="kw">for</i> (<i class="type">uint32_t</i> n = <i class="num">0</i>;; n++) {</span><span class="ln" data-n="16">        <i class="cmt">/* 從上次該醒的時間往後算 500 ms，不受這一圈花多久影響。</i></span><span class="ln" data-n="17"><i class="cmt">         * 等待期間這個 task 不佔 CPU，由 idle task 執行 */</i></span><span class="ln hl" data-n="18">        xTaskDelayUntil(&amp;woke, pdMS_TO_TICKS(BEAT_PERIOD_MS));</span><span class="ln" data-n="19">        event_emit(<i class="str">"BEAT"</i>, &amp;n, <i class="num">1</i>);</span><span class="ln" data-n="20">    }</span><span class="ln" data-n="21">}</span></pre></figure>
+<figure class="code" data-rev="dbdafec389ab3fb3b86a8e98fc4ef51909d50732"><p class="cap"><b>app/heartbeat.c:10–21</b> task 就是一個不返回的函式</p><pre><span class="ln" data-n="10"><i class="kw">static</i> <i class="kw">void</i> heartbeat_task(<i class="kw">void</i> *arg)</span><span class="ln" data-n="11">{</span><span class="ln" data-n="12">    <i class="type">TickType_t</i> woke = xTaskGetTickCount();</span><span class="ln" data-n="13"></span><span class="ln" data-n="14">    (<i class="kw">void</i>)arg;</span><span class="ln" data-n="15">    <i class="kw">for</i> (<i class="type">uint32_t</i> n = <i class="num">0</i>;; n++) {</span><span class="ln" data-n="16">        <i class="cmt">/* 從上次該醒的時間往後算 500 ms，不受這一圈花多久影響。</i></span><span class="ln" data-n="17"><i class="cmt">         * 等待期間這個 task 不佔 CPU，由 idle task 執行 */</i></span><span class="ln hl" data-n="18">        xTaskDelayUntil(&amp;woke, pdMS_TO_TICKS(BEAT_PERIOD_MS));</span><span class="ln" data-n="19">        event_emit(<i class="str">"BEAT"</i>, &amp;n, <i class="num">1</i>);</span><span class="ln" data-n="20">    }</span><span class="ln" data-n="21">}</span></pre></figure>
 <p>呼叫 <code>xTaskDelayUntil()</code> 之後，這個 task 就從「可執行」的名單移走，直到第 500 個 tick。它不是在迴圈裡空等，所以這段時間 CPU 可以做別的事。這就是和第 1 步那段阻塞工作最大的差別。</p>
 
 <h3>stack 大小：為什麼要寫 STACK_BYTES(1024)</h3>
@@ -427,7 +427,7 @@ bad_vtor：停在 port.c:342</pre></div>
 <p>最後一欄只有 <code>no_pendsv</code> 實際試過，其餘是從核心原始碼推論的。我們把核對關掉（<code>configCHECK_HANDLER_INSTALLATION 0</code>）再跑一次，UART 只收到開機那一行，之後<strong class="bad">完全沒有聲音</strong>，要等到逾時才知道出事。</p>
 
 <h3>configASSERT 不成立時，先送出位置再停住</h3>
-<figure class="code" data-rev="WORK"><p class="cap"><b>app/rtos_hooks.c:26–38</b> assert 的最後一站</p><pre><span class="ln" data-n="26"><i class="kw">_Noreturn</i> <i class="kw">void</i> rtos_assert_failed(<i class="kw">const</i> <i class="kw">char</i> *file, <i class="kw">int</i> line)</span><span class="ln" data-n="27">{</span><span class="ln" data-n="28">    <i class="kw">static</i> <i class="kw">bool</i> entered;</span><span class="ln" data-n="29"></span><span class="ln" data-n="30">    <i class="cmt">/* 核心的 critical section 只擋優先權 5～15，這裡要連其他中斷都停掉 */</i></span><span class="ln hl" data-n="31">    __disable_irq();</span><span class="ln" data-n="32">    <i class="kw">if</i> (!entered) { <i class="cmt">/* 送事件的途中又 assert 時，不要無窮遞迴 */</i></span><span class="ln" data-n="33">        entered = true;</span><span class="ln hl" data-n="34">        event_assert(file, (<i class="type">uint32_t</i>)line);</span><span class="ln" data-n="35">    }</span><span class="ln" data-n="36">    <i class="kw">for</i> (;;) {</span><span class="ln" data-n="37">    }</span><span class="ln" data-n="38">}</span></pre></figure>
+<figure class="code" data-rev="dbdafec389ab3fb3b86a8e98fc4ef51909d50732"><p class="cap"><b>app/rtos_hooks.c:26–38</b> assert 的最後一站</p><pre><span class="ln" data-n="26"><i class="kw">_Noreturn</i> <i class="kw">void</i> rtos_assert_failed(<i class="kw">const</i> <i class="kw">char</i> *file, <i class="kw">int</i> line)</span><span class="ln" data-n="27">{</span><span class="ln" data-n="28">    <i class="kw">static</i> <i class="kw">bool</i> entered;</span><span class="ln" data-n="29"></span><span class="ln" data-n="30">    <i class="cmt">/* 核心的 critical section 只擋優先權 5～15，這裡要連其他中斷都停掉 */</i></span><span class="ln hl" data-n="31">    __disable_irq();</span><span class="ln" data-n="32">    <i class="kw">if</i> (!entered) { <i class="cmt">/* 送事件的途中又 assert 時，不要無窮遞迴 */</i></span><span class="ln" data-n="33">        entered = true;</span><span class="ln hl" data-n="34">        event_assert(file, (<i class="type">uint32_t</i>)line);</span><span class="ln" data-n="35">    }</span><span class="ln" data-n="36">    <i class="kw">for</i> (;;) {</span><span class="ln" data-n="37">    }</span><span class="ln" data-n="38">}</span></pre></figure>
 <p>電腦端會收到像 <code>$1,0,ASSERT,port.c,343*..</code> 這樣的一行。<code>check_log.py</code> 平常看到 <code>ASSERT</code> 就判不通過，負向測試則反過來要求它停在指定的那一行，而且之後不能再有任何事件。</p>
 
 <div class="box">
@@ -516,7 +516,7 @@ FREE=0x$($NM build/qemu/rtos.elf | awk '/xFreeBytesRemaining/ {print $1}')
 
 <h2 id="s10">3.10　怎麼重現這一章</h2>
 <p>這一章停在第 3 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
-<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout step-3
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout dbdafec389ab3fb3b86a8e98fc4ef51909d50732
 scripts/setup.sh
 scripts/test_all.sh</pre></div>
 <p>最後一行是 <code>test_all: 全部通過（只在電腦上，沒有碰到板子）</code> 就對了。看完用 <code>git checkout main</code> 切回來。</p>
