@@ -1,0 +1,404 @@
+<!-- rev: WORK -->
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>第 3 步：把 CPU 交給 FreeRTOS</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+TC:wght@400;500;700&amp;display=swap">
+<style>
+@@CSS@@
+</style>
+</head>
+<body>
+<div class="page">
+<nav class="chap"><a href="index.html">↑ 目錄</a><span class="off">← 沒有前一章</span><span class="off next">下一章還沒寫 →</span></nav>
+
+<span class="badge">Step 3</span>
+<h1>把 CPU 交給 FreeRTOS</h1>
+<p class="lead">第 1 步的韌體是一個自己寫的主迴圈。這一步把 FreeRTOS 核心編進來，讓它決定 CPU 現在該執行誰，然後跑起第一個 task：每 500 ms 從 UART 送出一筆心跳。</p>
+
+<table>
+<thead><tr><th>小節</th><th>檔案</th><th>做什麼</th></tr></thead>
+<tbody>
+<tr><td><a href="#s3">3.3</a></td><td><code>cmake/firmware.cmake</code></td><td>把核心編成函式庫，每個板子編出 <code>superloop</code> 與 <code>rtos</code> 兩個韌體</td></tr>
+<tr><td><a href="#s4">3.4</a></td><td class="new"><code>config/FreeRTOSConfig.h</code>（新）</td><td>核心的全部設定</td></tr>
+<tr><td><a href="#s5">3.5</a></td><td class="new"><code>board/common/time_*.c</code>（新）</td><td>毫秒時基：裸機一份，FreeRTOS 一份</td></tr>
+<tr><td><a href="#s6">3.6</a></td><td class="new"><code>app/heartbeat.c</code>（新）</td><td><code>main()</code> 與心跳 task</td></tr>
+<tr><td><a href="#s6">3.6</a></td><td class="new"><code>app/stack_bytes.h</code>（新）</td><td>stack 大小統一用 byte 填</td></tr>
+<tr><td><a href="#s7">3.7</a></td><td class="new"><code>app/rtos_hooks.c</code>（新）</td><td>核心在特定時機回頭呼叫的函式：閒著時睡覺、出錯時停住並回報</td></tr>
+<tr><td><a href="#s8">3.8</a></td><td class="new"><code>tests/fw/fpu_test.c</code>（新）</td><td>測試韌體：兩個 task 搶用浮點運算單元（FPU）</td></tr>
+<tr><td>—</td><td class="new"><code>app/event.c</code>（新）</td><td>送 UART 事件，從第 1 步的主迴圈搬出來共用</td></tr>
+</tbody>
+</table>
+
+<div class="cards">
+<div><h4>一句話總結</h4><p>FreeRTOS 不會自己動起來。它靠 CPU 的三個中斷換手：SVC 開場、SysTick 報時、PendSV 換人（<a href="#s1">3.1</a> 有說明）。接錯任何一個，都要能馬上知道。</p></div>
+<div><h4>這章的主角</h4><p><strong>task</strong>：一個有自己 stack、自以為獨佔 CPU 的函式。<br><strong>排程器</strong>：核心裡決定「下一個輪到誰」的程式。</p></div>
+<div><h4>這一步不做什麼</h4><p>不閃 LED、不接按鍵，也還沒解決第 1 步的漏接。這裡只確認地基是對的。全部在 QEMU 上跑，沒有碰到板子。</p></div>
+</div>
+
+<p>圖上的顏色代表「誰在執行」：</p>
+<ul class="legend">
+<li style="--c:var(--app)">我們寫的程式</li>
+<li style="--c:var(--ker)">FreeRTOS 核心</li>
+<li style="--c:var(--hw)">硬體</li>
+<li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
+</ul>
+
+<h2 id="s1">3.1　為什麼要讓別人決定 CPU 執行誰</h2>
+<p>第 1 步的主迴圈每 330 ms 會做一次 50 ms 的阻塞工作。那 50 ms 裡它讀不到按鍵，所以按 20 次漏接 6 次。問題不在程式寫得慢，而在<strong class="term">只有做完手上的事，才輪得到下一件</strong>。</p>
+<div class="cards">
+<div><h4>裸機主迴圈</h4><p>一個迴圈、一個 stack，所有工作排成一列。順序是寫程式的人決定的，任何一件事變慢，後面全部跟著晚。</p></div>
+<div><h4>FreeRTOS</h4><p>每件工作是一個 task，各有自己的 stack。中斷可以隨時把 CPU 收回來，換給更急的 task，原本的 task 之後從被打斷的地方繼續。</p></div>
+</div>
+
+<div class="box">
+<h4>先認識 FreeRTOS、task、tick</h4>
+<p><strong>FreeRTOS</strong> 不是 Linux 那種先開機、再載入程式的作業系統。它是一組 C 原始檔，和我們的程式連結成同一個韌體，總共多了不到 4 KB 的 flash（3.9 節有實測）。</p>
+<table>
+<thead><tr><th>名詞</th><th>是什麼</th><th>這一章的哪個東西</th></tr></thead>
+<tbody>
+<tr><td>task</td><td>一個不會返回的函式，加上它專屬的 stack</td><td>心跳 task，以及核心自己建的 idle task</td></tr>
+<tr><td>優先權</td><td>數字越大越急。能執行的 task 裡，永遠是最高的那個在執行</td><td>心跳是 1，idle 是 0</td></tr>
+<tr><td>tick</td><td>核心的時間單位，由週期性的計時器中斷產生</td><td>1 ms 一次</td></tr>
+<tr><td>idle task</td><td>大家都在等的時候，由它佔著 CPU</td><td>每一圈執行 <code>WFI</code>，讓 CPU 睡到下一次中斷</td></tr>
+<tr><td>SVC、SysTick、PendSV</td><td>Cortex-M 內建的三個中斷。SVC 由程式用一條指令觸發；SysTick 是計時器，時間到就觸發；PendSV 可以先掛號，等其他中斷都做完才執行</td><td>啟動第一個 task、產生 tick、換手</td></tr>
+<tr><td>handler</td><td>中斷發生時 CPU 跳去執行的函式</td><td>上面三個中斷的 handler 都由核心提供</td></tr>
+<tr><td>hook</td><td>核心在特定時機呼叫、內容由我們寫的函式</td><td>idle hook、stack 溢位 hook</td></tr>
+<tr><td>context switch</td><td>把目前 task 的暫存器存進它的 stack，再載入另一個 task 的</td><td>PendSV 中斷做的事</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="s2">3.2　一次心跳的完整旅程</h2>
+<h3>先跑一次：看 CPU 真的進了哪些中斷</h3>
+<p>先把韌體編好（<code>cmake --preset qemu &amp;&amp; cmake --build --preset qemu</code>）。QEMU 的 <code>-d int</code> 會把 CPU 每一次進中斷都記下來；例外 11 是 SVC，14 是 PendSV，15 是 SysTick。</p>
+@@CMD switches@@
+@@OUT switches | 1 2 3 4@@
+<ol class="notes">
+<li><b class="mk">①</b> SVC 整個執行期間只有一次：啟動第一個 task。</li>
+<li><b class="mk">②</b> 第一次換手，發生在任何 tick 之前。心跳 task 一上場就說「我要等 500 ms」，CPU 交給 idle。</li>
+<li><b class="mk">③</b> 剛好 500 次 SysTick，也就是 500 ms。中間沒有 PendSV，因為沒有人需要換手。</li>
+<li><b class="mk">④</b> 連續兩次換手：idle 換成心跳，心跳送完一行 UART 又換回 idle。之後每 500 ms 重複一次。</li>
+</ol>
+
+<figure class="fig">
+<svg viewBox="0 0 900 320" role="img" aria-label="一次心跳從 main 開始，經過 SVC、心跳 task、PendSV、idle task 與 500 次 SysTick，再回到心跳 task 並送出 UART">
+<defs><marker id="a1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<text class="s-sm" x="10" y="24">main() 與各個 task</text><text class="s-sm" x="10" y="134">核心</text><text class="s-sm" x="10" y="244">硬體</text>
+<line x1="10" y1="108" x2="890" y2="108" stroke="#2f353b"/><line x1="10" y1="218" x2="890" y2="218" stroke="#2f353b"/>
+<a href="#s6"><rect x="20" y="36" width="120" height="54" rx="6" class="s-box s-app"/><text class="s-lbl" x="80" y="59" text-anchor="middle">① main()</text><text class="s-sm" x="80" y="78" text-anchor="middle">建立 task</text></a>
+<a href="#s5"><rect x="150" y="146" width="120" height="54" rx="6" class="s-box s-ker"/><text class="s-lbl" x="210" y="169" text-anchor="middle">② SVC</text><text class="s-sm" x="210" y="188" text-anchor="middle">載入第一個 task</text></a>
+<a href="#s6"><rect x="280" y="36" width="120" height="54" rx="6" class="s-box s-app"/><text class="s-lbl" x="340" y="59" text-anchor="middle">③ 心跳 task</text><text class="s-sm" x="340" y="78" text-anchor="middle">說要等 500 ms</text></a>
+<a href="#s5"><rect x="410" y="146" width="110" height="54" rx="6" class="s-box s-ker"/><text class="s-lbl" x="465" y="169" text-anchor="middle">④ PendSV</text><text class="s-sm" x="465" y="188" text-anchor="middle">換成 idle</text></a>
+<a href="#s7"><rect x="540" y="36" width="140" height="54" rx="6" class="s-box s-ker"/><text class="s-lbl" x="610" y="59" text-anchor="middle">⑤ idle task</text><text class="s-sm" x="610" y="78" text-anchor="middle">呼叫我們的 hook 睡覺</text></a>
+<a href="#s4"><rect x="540" y="256" width="140" height="54" rx="6" class="s-box s-hw"/><text class="s-lbl" x="610" y="279" text-anchor="middle">⑥ SysTick × 500</text><text class="s-sm" x="610" y="298" text-anchor="middle">每 1 ms 叫醒一次</text></a>
+<a href="#s5"><rect x="655" y="146" width="110" height="54" rx="6" class="s-box s-ker"/><text class="s-lbl" x="710" y="169" text-anchor="middle">⑦ PendSV</text><text class="s-sm" x="710" y="188" text-anchor="middle">換成心跳</text></a>
+<a href="#s6"><rect x="770" y="36" width="120" height="54" rx="6" class="s-box s-app"/><text class="s-lbl" x="830" y="59" text-anchor="middle">⑧ 心跳 task</text><text class="s-sm" x="830" y="78" text-anchor="middle">送出 BEAT</text></a>
+<rect x="780" y="256" width="100" height="54" rx="6" class="s-box s-hw"/><text class="s-lbl" x="830" y="279" text-anchor="middle">UART</text><text class="s-sm" x="830" y="298" text-anchor="middle">到電腦端</text>
+<path class="arr" d="M80,90 V173 H146" marker-end="url(#a1)"/>
+<path class="arr" d="M210,146 V63 H276" marker-end="url(#a1)"/>
+<path class="arr" d="M340,90 V173 H406" marker-end="url(#a1)"/>
+<path class="arr" d="M465,146 V63 H536" marker-end="url(#a1)"/>
+<path class="arr" d="M590,90 V252" marker-end="url(#a1)"/>
+<path class="arr" d="M630,256 V94" marker-end="url(#a1)"/>
+<path class="arr" d="M680,283 H710 V204" marker-end="url(#a1)"/>
+<path class="arr" d="M710,146 V63 H766" marker-end="url(#a1)"/>
+<path class="arr" d="M830,90 V252" marker-end="url(#a1)"/>
+</svg>
+<figcaption>圖 3.1　一次心跳經過的每一站，方框可以點。⑤ 和 ⑥ 來回 500 次之後才走到 ⑦；⑧ 送完就回到 ③，開始下一輪。</figcaption>
+</figure>
+
+<h2 id="s3">3.3　CMake 怎麼把 FreeRTOS 核心編進韌體</h2>
+<h3>先跑一次：只編核心</h3>
+@@CMD kernel@@
+@@OUT kernel | port.c.obj ; heap_4.c.obj ; tasks.c.obj@@
+<ol class="notes">
+<li><b class="mk">①</b> <code>port.c</code>：和 CPU 有關的部分，三個中斷的處理程式都在這裡。</li>
+<li><b class="mk">②</b> <code>heap_4.c</code>：核心自己的記憶體配置器。建立 task 時，stack 從這裡拿。</li>
+<li><b class="mk">③</b> <code>tasks.c</code>：排程器本體。其他幾個檔案是目前用不到的功能，連結時會被丟掉。</li>
+</ol>
+<p>編譯是平行進行的，你看到的順序可能不同。</p>
+
+<h3>我們只告訴核心三件事</h3>
+<p>核心自帶 <code>CMakeLists.txt</code>，它不知道的只有：設定檔在哪裡、用哪個 port、用哪個 heap。port 是核心裡和 CPU、編譯器有關的那一小部分，其餘程式碼在每個平台都相同。</p>
+@@CODE cmake/firmware.cmake | add_library(freertos_config INTERFACE) | add_subdirectory("${THIRD_PARTY}/freertos-kernel" | 給核心的設定 | FREERTOS_PORT GCC ; FREERTOS_HEAP 4@@
+<table>
+<thead><tr><th>要給的東西</th><th>這裡填什麼</th><th>意思</th></tr></thead>
+<tbody>
+<tr><td><code>freertos_config</code></td><td><code>config/</code> 目錄</td><td>核心編每個檔案都會引用 <code>FreeRTOSConfig.h</code>，名稱是核心規定的</td></tr>
+<tr><td><code>FREERTOS_PORT</code></td><td><code>GCC_ARM_CM4F</code></td><td>GCC 編譯器、Cortex-M4、有浮點運算單元 FPU（結尾的 F）</td></tr>
+<tr><td><code>FREERTOS_HEAP</code></td><td><code>4</code></td><td>可以配置也可以釋放，相鄰的空塊會合併</td></tr>
+</tbody>
+</table>
+
+<h3>為什麼用官方核心，不用 CubeMX 產生的 FreeRTOS</h3>
+<table>
+<thead><tr><th>考量</th><th>這裡的情況</th></tr></thead>
+<tbody>
+<tr><td>版本</td><td>ST 給 F4 的套件停在 V10.3.1，官方已經到 V11.3.4。直接用官方版，看到的 API 和文件一致</td></tr>
+<tr><td>學得到什麼</td><td>中斷、設定、連結都要自己接，而這正是要學的部分</td></tr>
+<tr><td>代價</td><td>沒有圖形介面，接錯了要自己找。所以 3.7 節花力氣讓錯誤看得見</td></tr>
+</tbody>
+</table>
+
+<h2 id="s4">3.4　FreeRTOSConfig.h 裡最容易填錯的兩個數字</h2>
+<h3>先跑一次：確認 1 ms 真的是 1 ms</h3>
+@@CMD tick@@
+@@OUT tick | 2@@
+<ol class="notes">
+<li><b class="mk">①</b> SysTick 是 CPU 內建的倒數計時器，每個時脈減 1，數到 0 就發出中斷並從重載值重來。167,999 到 0 共 168,000 個時脈，在 168 MHz 下剛好 1 ms。</li>
+</ol>
+
+<h3>時脈：填錯了，UART 紀錄看不出來</h3>
+@@CODE config/FreeRTOSConfig.h | /* SysTick 的重載值由它換算 | #define configTICK_RATE_HZ | tick 的來源 | configCPU_CLOCK_HZ@@
+<p>我們另外試過把它寫死成 16 MHz。結果 60 秒的心跳判定<strong class="bad">照樣通過</strong>：韌體的毫秒數就是 tick 數，時脈錯了，整份紀錄一起變快，自己和自己比永遠一致。所以上面那個測試不看 UART，直接從模擬器讀硬體暫存器。</p>
+
+<h3>優先權：5 要寫成 5 &lt;&lt; 4</h3>
+<div class="box">
+<h4>先認識 Cortex-M 的中斷優先權</h4>
+<p>每個中斷有一個 8 位元的優先權暫存器，<strong>數字越小越急</strong>，和 task 的優先權方向相反。STM32F4 只做了其中高 4 位，所以有 0～15 共 16 級；低 4 位寫什麼都沒用，讀回來是 0。</p>
+<p><code>BASEPRI</code> 是 CPU 的一個暫存器，用來擋中斷：寫入某一級，那一級以及更不急的中斷全部暫停；寫 0 則是<strong>不擋任何中斷</strong>。核心修改自己的資料前會寫它，這段不准被打擾的區間叫 critical section。</p>
+</div>
+<figure class="fig">
+<svg viewBox="0 0 900 290" role="img" aria-label="5 左移 4 位後落在有實作的高 4 位；沒有左移時落在沒有實作的低 4 位，等於 0">
+<text class="s-lbl" x="20" y="28">寫進優先權欄位的 8 個位元</text>
+<text class="s-sm" x="350" y="28" text-anchor="middle">高 4 位：硬體有做</text><text class="s-sm" x="530" y="28" text-anchor="middle">低 4 位：硬體沒做</text>
+<text class="s-key" x="20" y="68">5 &lt;&lt; 4 = 0x50</text>
+<g text-anchor="middle">
+<rect x="262" y="44" width="42" height="36" class="s-box s-hw"/><text class="s-key" x="283" y="67">0</text><rect x="306" y="44" width="42" height="36" class="s-box s-hw"/><text class="s-key" x="327" y="67">1</text><rect x="350" y="44" width="42" height="36" class="s-box s-hw"/><text class="s-key" x="371" y="67">0</text><rect x="394" y="44" width="42" height="36" class="s-box s-hw"/><text class="s-key" x="415" y="67">1</text>
+<rect x="444" y="44" width="42" height="36" class="s-box"/><text class="s-mono" x="465" y="67">0</text><rect x="488" y="44" width="42" height="36" class="s-box"/><text class="s-mono" x="509" y="67">0</text><rect x="532" y="44" width="42" height="36" class="s-box"/><text class="s-mono" x="553" y="67">0</text><rect x="576" y="44" width="42" height="36" class="s-box"/><text class="s-mono" x="597" y="67">0</text>
+<rect x="262" y="98" width="42" height="36" class="s-box s-hw"/><text class="s-key" x="283" y="121">0</text><rect x="306" y="98" width="42" height="36" class="s-box s-hw"/><text class="s-key" x="327" y="121">0</text><rect x="350" y="98" width="42" height="36" class="s-box s-hw"/><text class="s-key" x="371" y="121">0</text><rect x="394" y="98" width="42" height="36" class="s-box s-hw"/><text class="s-key" x="415" y="121">0</text>
+<rect x="444" y="98" width="42" height="36" class="s-box"/><text class="s-mono" x="465" y="121">0</text><rect x="488" y="98" width="42" height="36" class="s-box"/><text class="s-mono" x="509" y="121">1</text><rect x="532" y="98" width="42" height="36" class="s-box"/><text class="s-mono" x="553" y="121">0</text><rect x="576" y="98" width="42" height="36" class="s-box"/><text class="s-mono" x="597" y="121">1</text>
+</g>
+<text class="s-key" x="20" y="122">5（忘了左移）</text>
+<text class="s-lbl" x="640" y="67">有效值 5，正確</text>
+<text class="s-lbl" x="640" y="121" style="fill:var(--bad)">有效值 0，等於都不擋</text>
+<text class="s-lbl" x="20" y="180">設成 5 時，critical section 擋下哪些中斷</text>
+<rect x="20" y="196" width="265" height="40" class="s-box s-hw"/><text class="s-lbl" x="152" y="221" text-anchor="middle">0～4：永遠不會被擋</text>
+<rect x="289" y="196" width="591" height="40" class="s-box s-ker"/><text class="s-lbl" x="584" y="221" text-anchor="middle">5～15：會被擋，所以可以呼叫 FreeRTOS 的 …FromISR()</text>
+<text class="s-sm" x="20" y="262">最急</text><text class="s-sm" x="880" y="262" text-anchor="end">最不急（SysTick 與 PendSV 在 15）</text>
+</svg>
+<figcaption>圖 3.2　忘了左移，5 就掉進硬體沒有做的那一半，效果和填 0 一樣：critical section 形同虛設。</figcaption>
+</figure>
+@@CODE config/FreeRTOSConfig.h | /* F4 只實作優先權暫存器 | #define configMAX_SYSCALL_INTERRUPT_PRIORITY | 這個值和它的理由 | #define configMAX_SYSCALL@@
+
+<h2 id="s5">3.5　把 SVC、PendSV、SysTick 接到核心</h2>
+<h3>先跑一次：看三個 handler 的位址</h3>
+<p>韌體最前面有一張<strong>向量表</strong>，每一格放一個 handler 的位址。中斷發生時，CPU 照編號查表，跳到那個位址。</p>
+<p><code>nm</code> 會列出韌體裡每個函式的位址。<code>T</code> 是一般的函式，<code>W</code> 是 weak：別的地方有同名函式時就讓位。</p>
+@@CMD handlers@@
+@@OUT handlers | 3 5 8@@
+<ol class="notes">
+<li><b class="mk">①</b> 裸機韌體沒有人提供 PendSV，所以它和 <code>Default_Handler</code> 是同一個位址。那是啟動檔裡的無窮迴圈。SVC 也一樣。</li>
+<li><b class="mk">②</b> SysTick 有自己的位址，因為第 1 步寫了一個數毫秒的版本。</li>
+<li><b class="mk">③</b> <code>rtos</code> 裡三個 handler 都有自己的位址，不再指向 <code>Default_Handler</code>。</li>
+</ol>
+
+<figure class="fig">
+<svg viewBox="0 0 900 250" role="img" aria-label="向量表的第 11、14、15 格，在裸機韌體指到空殼與自己寫的函式，在 rtos 韌體全部指到核心的 port.c">
+<defs><marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<text class="s-lbl" x="450" y="26" text-anchor="middle">向量表（flash 開頭）</text>
+<rect x="350" y="44" width="200" height="46" class="s-box s-hw"/><text class="s-key" x="450" y="72" text-anchor="middle">11　SVC_Handler</text>
+<rect x="350" y="104" width="200" height="46" class="s-box s-hw"/><text class="s-key" x="450" y="132" text-anchor="middle">14　PendSV_Handler</text>
+<rect x="350" y="164" width="200" height="46" class="s-box s-hw"/><text class="s-key" x="450" y="192" text-anchor="middle">15　SysTick_Handler</text>
+<text class="s-lbl" x="130" y="26" text-anchor="middle">superloop</text><text class="s-lbl" x="770" y="26" text-anchor="middle">rtos</text>
+<rect x="20" y="74" width="220" height="46" rx="6" class="s-box"/><text class="s-lbl" x="130" y="94" text-anchor="middle">Default_Handler</text><text class="s-sm" x="130" y="111" text-anchor="middle">啟動檔的無窮迴圈</text>
+<rect x="20" y="164" width="220" height="46" rx="6" class="s-box s-app"/><text class="s-lbl" x="130" y="184" text-anchor="middle">time_systick.c</text><text class="s-sm" x="130" y="201" text-anchor="middle">毫秒數加 1</text>
+<rect x="660" y="44" width="220" height="46" rx="6" class="s-box s-ker"/><text class="s-lbl" x="770" y="64" text-anchor="middle">載入第一個 task</text><text class="s-sm" x="770" y="81" text-anchor="middle">只用一次</text>
+<rect x="660" y="104" width="220" height="46" rx="6" class="s-box s-ker"/><text class="s-lbl" x="770" y="124" text-anchor="middle">存舊 task、載入新 task</text><text class="s-sm" x="770" y="141" text-anchor="middle">最不急，等其他中斷做完才換</text>
+<rect x="660" y="164" width="220" height="46" rx="6" class="s-box s-ker"/><text class="s-lbl" x="770" y="184" text-anchor="middle">tick 加 1，看誰該醒</text><text class="s-sm" x="770" y="201" text-anchor="middle">需要換手時才觸發 PendSV</text>
+<path class="arr" d="M350,67 H290 V90 H244" marker-end="url(#a3)"/><path class="arr" d="M350,127 H290 V104 H244" marker-end="url(#a3)"/><path class="arr" d="M350,187 H244" marker-end="url(#a3)"/>
+<path class="arr" d="M550,67 H656" marker-end="url(#a3)"/><path class="arr" d="M550,127 H656" marker-end="url(#a3)"/><path class="arr" d="M550,187 H656" marker-end="url(#a3)"/>
+</svg>
+<figcaption>圖 3.3　同一張向量表，左邊是裸機韌體，右邊是 rtos。硬體只認表裡的位址，不知道有沒有 FreeRTOS。</figcaption>
+</figure>
+
+<h3>三行 #define 就是全部的接線</h3>
+@@CODE config/FreeRTOSConfig.h | /* 把核心的三個 handler 改成 | #define configCHECK_HANDLER_INSTALLATION | 用改名接線 | #define vPortSVCHandler ; #define xPortPendSVHandler ; #define xPortSysTickHandler@@
+
+<h3>SysTick 只有一個，所以毫秒數要改向核心要</h3>
+<p>第 1 步自己寫了 <code>SysTick_Handler</code>，現在核心也要提供同名函式，兩個不能同時存在。於是毫秒時基拆成兩份實作，各韌體只連結其中一份，應用程式呼叫的 <code>board_millis()</code> 不變。</p>
+@@CODE board/common/time_freertos.c | uint32_t board_millis(void) | } | FreeRTOS 韌體的毫秒數 | return xTaskGetTickCount@@
+
+<h2 id="s6">3.6　心跳 task 從建立到送出第一筆</h2>
+<h3>先跑一次：模擬 60 秒</h3>
+@@CMD beat@@
+<p>這會先編好兩種板子的韌體。編譯訊息略過，判定的部分是：</p>
+@@OUT beat | 1 2 5@@
+<ol class="notes">
+<li><b class="mk">①</b> 121 筆＝1 筆開機加 120 筆心跳。序號、檢查碼、時間順序都由電腦端的 <code>check_log.py</code> 核對過。</li>
+<li><b class="mk">②</b> 60 秒 ÷ 0.5 秒＝120。間隔的最小與最大都是 500 ms，沒有一筆偏掉。</li>
+<li><b class="mk">③</b> 大小的說明在 3.9 節。<code>blackpill</code> 只編譯過，還沒在板子上執行。</li>
+</ol>
+<p>韌體實際送出來的前四行：</p>
+@@CMD uart@@
+@@OUT uart@@
+<p>每一行是「序號、毫秒、事件、參數」，星號後面是檢查碼，格式寫在 <code>docs/protocol.md</code>。</p>
+
+<h3>main() 從頭到尾</h3>
+<figure class="fig">
+<svg viewBox="0 0 900 300" role="img" aria-label="main 依序初始化硬體、送出 BOOT、建立心跳 task、啟動排程器，正常情況不會返回；兩個失敗出口都停在 assert">
+<defs><marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<rect x="20" y="20" width="360" height="46" rx="6" class="s-box s-app"/><text class="s-lbl" x="36" y="40">① 時脈、GPIO、UART 初始化</text><text class="s-mono" x="36" y="57">board_init()　第 @@LN app/heartbeat.c | board_init();@@ 行</text>
+<rect x="20" y="86" width="360" height="46" rx="6" class="s-box s-app"/><text class="s-lbl" x="36" y="106">② 送出 BOOT，這時 tick 還沒開始走</text><text class="s-mono" x="36" y="123">event_boot()　第 @@LN app/heartbeat.c | event_boot();@@ 行</text>
+<rect x="20" y="152" width="360" height="46" rx="6" class="s-box s-app"/><text class="s-lbl" x="36" y="172">③ 向核心登記心跳 task，還不會執行</text><text class="s-mono" x="36" y="189">xTaskCreate()　第 @@LN app/heartbeat.c | ok = xTaskCreate@@ 行</text>
+<rect x="20" y="218" width="360" height="62" rx="6" class="s-box s-ker"/><text class="s-lbl" x="36" y="240">④ 建立 idle task、檢查接線、設定 SysTick、SVC</text><text class="s-mono" x="36" y="262">vTaskStartScheduler()　第 @@LN app/heartbeat.c | vTaskStartScheduler();@@ 行</text>
+<path class="arr" d="M200,66 V82" marker-end="url(#a4)"/><path class="arr" d="M200,132 V148" marker-end="url(#a4)"/><path class="arr" d="M200,198 V214" marker-end="url(#a4)"/>
+<rect x="560" y="152" width="320" height="46" rx="6" class="s-box" style="stroke:var(--bad)"/><text class="s-lbl" x="576" y="172">heap 不夠 → 停在 assert</text><text class="s-mono" x="576" y="189">第 @@LN app/heartbeat.c | configASSERT(ok == pdPASS)@@ 行</text>
+<rect x="560" y="206" width="320" height="36" rx="6" class="s-box s-ker"/><text class="s-lbl" x="576" y="229">正常：不再返回，CPU 交給 task</text>
+<rect x="560" y="250" width="320" height="46" rx="6" class="s-box" style="stroke:var(--bad)"/><text class="s-lbl" x="576" y="270">返回了：heap 連 idle task 都放不下</text><text class="s-mono" x="576" y="287">第 @@LN app/heartbeat.c | configASSERT(pdFALSE)@@ 行</text>
+<path class="arr" d="M380,175 H556" marker-end="url(#a4)"/><path class="arr" d="M380,236 H470 V224 H556" marker-end="url(#a4)"/><path class="arr" d="M380,262 H470 V273 H556" marker-end="url(#a4)"/>
+</svg>
+<figcaption>圖 3.4　<code>main()</code> 只是準備工作。④ 之後它就結束任務了，連它用過的 stack 都會被核心收回去給中斷用。</figcaption>
+</figure>
+<p>最後那句有實際影響：<strong class="term">不要把 main() 裡區域變數的位址交給 task</strong>。排程器啟動後，那塊記憶體會被中斷覆寫。要交就宣告成 <code>static</code>，<code>tests/fw/fpu_test.c</code> 的 <code>jobs</code> 就是這樣寫的。</p>
+
+<h3>心跳 task 本身</h3>
+@@CODE app/heartbeat.c | static void heartbeat_task(void *arg) | } | task 就是一個不返回的函式 | xTaskDelayUntil@@
+<p>呼叫 <code>xTaskDelayUntil()</code> 之後，這個 task 就從「可執行」的名單移走，直到第 500 個 tick。它不是在迴圈裡空等，所以這段時間 CPU 可以做別的事。這就是和第 1 步那段阻塞工作最大的差別。</p>
+
+<h3>stack 大小：為什麼要寫 STACK_BYTES(1024)</h3>
+<p><code>xTaskCreate()</code> 的 stack 參數，單位不是 byte，而是「一個 <code>StackType_t</code>」。同一個數字，在不同平台會拿到不同大小：</p>
+<table>
+<thead><tr><th>寫法</th><th>STM32（這個 port，4 bytes）</th><th>ESP-IDF（1 byte）</th></tr></thead>
+<tbody>
+<tr><td><code>256</code></td><td>1,024 bytes</td><td class="bad">256 bytes</td></tr>
+<tr><td><code>STACK_BYTES(1024)</code></td><td>1,024 bytes</td><td>1,024 bytes</td></tr>
+</tbody>
+</table>
+<p>第 15 步要移植到 ESP32-C3，所以現在就統一。<code>STACK_BYTES(128)</code> 這種多半是把單位搞混的寫法，編譯時就會失敗。右欄的 ESP-IDF 是照它的標頭檔推算，還沒實際跑過。</p>
+
+<h2 id="s7">3.7　接錯的時候，韌體要說得出錯在哪一行</h2>
+<p>核心的程式裡到處都有 <code>configASSERT(條件)</code>：條件不成立，代表有人用錯了，它就呼叫我們指定的函式。那個函式怎麼處理，由設定檔決定。</p>
+<h3>先跑一次：故意接錯四種</h3>
+@@CMD asserts@@
+@@OUT asserts@@
+<table>
+<thead><tr><th>故意做錯</th><th>核心在哪裡發現</th><th>沒發現會怎樣</th></tr></thead>
+<tbody>
+<tr><td><code>prio_zero</code>：優先權填 0</td><td>讀回硬體實際存下的值，是 0 就停</td><td>critical section 擋不住中斷，核心的資料偶爾會壞</td></tr>
+<tr><td><code>prio_unshifted</code>：填 5，忘了左移</td><td>同一行：低 4 位沒有實作，讀回來也是 0</td><td>同上</td></tr>
+<tr><td><code>no_pendsv</code>：PendSV 沒接</td><td>核對向量表第 14 格</td><td>第一次換手就掉進無窮迴圈</td></tr>
+<tr><td><code>bad_vtor</code>：向量表的位址指錯</td><td>核對向量表第 11 格</td><td>啟動第一個 task 就跳到不明的位址</td></tr>
+</tbody>
+</table>
+<p>最後一欄只有 <code>no_pendsv</code> 實際試過，其餘是從核心原始碼推論的。我們把核對關掉（<code>configCHECK_HANDLER_INSTALLATION 0</code>）再跑一次，UART 只收到開機那一行，之後<strong class="bad">完全沒有聲音</strong>，要等到逾時才知道出事。</p>
+
+<h3>configASSERT 不成立時，先送出位置再停住</h3>
+@@CODE app/rtos_hooks.c | _Noreturn void rtos_assert_failed | } | assert 的最後一站 | __disable_irq ; event_assert(file@@
+<p>電腦端會收到像 <code>$1,0,ASSERT,port.c,343*..</code> 這樣的一行。<code>check_log.py</code> 平常看到 <code>ASSERT</code> 就判不通過，負向測試則反過來要求它停在指定的那一行，而且之後不能再有任何事件。</p>
+
+<div class="box">
+<h4>stack 溢位檢查抓得到什麼、抓不到什麼</h4>
+<p><code>configCHECK_FOR_STACK_OVERFLOW</code> 設成 2 時，核心在建立 task 時把 stack 填滿固定的值，每次換手再看最末端 16 bytes 有沒有變。我們故意讓一個 512 bytes 的 stack 溢位，結果有三種：</p>
+<table>
+<thead><tr><th>情況</th><th>結果</th></tr></thead>
+<tbody>
+<tr><td>溢位時把整段都寫過</td><td class="ok">停在 assert</td></tr>
+<tr><td>大陣列只寫了其中幾格，剛好跳過那 16 bytes</td><td class="bad">沒有反應，照常執行</td></tr>
+<tr><td>溢位的是第一個建立的 task</td><td class="bad">沒有訊息就停了：它的 stack 旁邊就是核心自己的變數</td></tr>
+</tbody>
+</table>
+<p>所以它是最後一道網，不能取代量測。第 6 步會補上故障回報與 stack 餘裕。</p>
+</div>
+
+<h2 id="s8">3.8　兩個 task 都用 FPU 時，為什麼不會互相弄壞</h2>
+<h3>先跑一次</h3>
+@@CMD fpu@@
+@@OUT fpu | 4 5@@
+<ol class="notes">
+<li><b class="mk">①</b> 兩個 task 各把 32 個 FPU 暫存器用滿，每 1 ms 被換下來一次。377 次計算，電腦端驗算全部正確。</li>
+<li><b class="mk">②</b> 關掉硬體的自動保存再跑，同一個判定抓到 188 筆錯誤。沒有這個對照組，「全部正確」可能只代表測試沒測到東西。</li>
+</ol>
+<p>你的次數應該和這裡一樣，因為模擬的時間是用指令數換算的。</p>
+
+<h3>誰負責存哪些暫存器</h3>
+<figure class="fig">
+<svg viewBox="0 0 900 250" role="img" aria-label="用到 FPU 的 task 換手時存 51 個 word：硬體存 26 個，PendSV 存 25 個；沒用到 FPU 的 task 只存 17 個">
+<text class="s-lbl" x="20" y="26">用過 FPU 的 task：51 個 word＝204 bytes</text>
+<g text-anchor="middle">
+<rect x="20" y="42" width="134" height="58" class="s-box s-hw"/><text class="s-key" x="87" y="67">r0–r3 …</text><text class="s-sm" x="87" y="86">8 個</text>
+<rect x="156" y="42" width="300" height="58" class="s-box s-hw"/><text class="s-key" x="306" y="67">s0–s15、FPSCR</text><text class="s-sm" x="306" y="86">18 個，含 1 個保留</text>
+<rect x="458" y="42" width="268" height="58" class="s-box s-ker"/><text class="s-key" x="592" y="67">s16–s31</text><text class="s-sm" x="592" y="86">16 個</text>
+<rect x="728" y="42" width="152" height="58" class="s-box s-ker"/><text class="s-key" x="804" y="67">r4–r11、r14</text><text class="s-sm" x="804" y="86">9 個</text>
+</g>
+<text class="s-lbl" x="238" y="124" text-anchor="middle">進中斷時，CPU 自動存</text><text class="s-lbl" x="669" y="124" text-anchor="middle">PendSV 用指令存</text>
+<text class="s-lbl" x="20" y="172">沒用過 FPU 的 task：17 個 word＝68 bytes</text>
+<g text-anchor="middle">
+<rect x="20" y="186" width="134" height="44" class="s-box s-hw"/><text class="s-sm" x="87" y="213">8 個</text>
+<rect x="156" y="186" width="152" height="44" class="s-box s-ker"/><text class="s-sm" x="232" y="213">9 個</text>
+</g>
+</svg>
+<figcaption>圖 3.5　換手時要存進 task 自己 stack 的東西。用不用得到 FPU，差了 136 bytes，這是估 stack 大小時容易漏掉的部分。</figcaption>
+</figure>
+<p>PendSV 怎麼知道要不要存 <code>s16–s31</code>？進中斷時，CPU 會在 <code>r14</code> 留下一個記號，其中一個位元表示「這個 task 用過 FPU」。核心只檢查那個位元，所以沒用 FPU 的 task 不會多付這筆代價。對照組關掉的，正是讓 CPU 自動存 <code>s0–s15</code> 並留下記號的功能。</p>
+
+<h2 id="s9">3.9　18,704 bytes 的 SRAM 用在哪裡</h2>
+<h3>先跑一次：heap 還剩多少</h3>
+<p>韌體還不會自己回報，所以同樣從 QEMU 的監控介面讀核心的變數：</p>
+@@CMD heap@@
+@@OUT heap@@
+<p>16,384 − 14,640＝1,744 bytes 已經用掉。</p>
+<figure class="fig">
+<svg viewBox="0 0 900 210" role="img" aria-label="SRAM 共 18,704 bytes：變數 272、heap 16,384（其中用掉 1,744）、中斷 stack 2,048">
+<text class="s-lbl" x="20" y="26">rtos 韌體的 SRAM，照比例畫</text>
+<rect x="20" y="60" width="13" height="56" class="s-box s-app"/>
+<rect x="33" y="60" width="753" height="56" class="s-box s-ker"/>
+<rect x="33" y="60" width="80" height="56" class="f-ker" opacity=".45"/>
+<rect x="786" y="60" width="94" height="56" class="s-box s-hw"/>
+<text class="s-lbl" x="430" y="84" text-anchor="middle">FreeRTOS 的 heap：16,384</text><text class="s-sm" x="430" y="104" text-anchor="middle">這是我們選的大小，不管用多少都先佔住</text>
+<text class="s-lbl" x="833" y="93" text-anchor="middle">2,048</text>
+<path class="arr" d="M26,118 V178"/><text class="s-lbl" x="34" y="182">核心與應用程式的變數：272</text>
+<path class="arr" d="M73,118 V146"/><text class="s-lbl" x="81" y="150">已用 1,744：心跳的 stack 1,024、idle 的 stack 512、管理資訊 208</text>
+<path class="arr" d="M833,118 V178"/><text class="s-lbl" x="825" y="182" text-anchor="end">保留給中斷用的 stack</text>
+</svg>
+<figcaption>圖 3.6　大部分的 SRAM 是預先保留的 heap，真正用掉的很少。16 KB 是為後面幾步先留的，第 12 步會改成照實測配置。</figcaption>
+</figure>
+<table>
+<thead><tr><th>qemu 韌體</th><th>flash</th><th>SRAM</th></tr></thead>
+<tbody>
+<tr><td><code>superloop</code>（沒有 FreeRTOS）</td><td class="num">2,180</td><td class="num">2,072</td></tr>
+<tr><td><code>rtos</code></td><td class="num">5,840</td><td class="num">18,704</td></tr>
+</tbody>
+</table>
+<p>flash 只多了 3,660 bytes，而 F411 有 512 KB。板子的 SRAM 有 128 KB，所以這裡還很寬裕。</p>
+
+<h2 id="s10">3.10　怎麼重現這一章</h2>
+<p>這一章停在第 3 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout @@REV@@
+scripts/setup.sh
+scripts/test_all.sh</pre></div>
+<p>最後一行是 <code>test_all: 全部通過（只在電腦上，沒有碰到板子）</code> 就對了。看完用 <code>git checkout main</code> 切回來。</p>
+<table>
+<thead><tr><th>你看到的不一樣</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>心跳筆數、FPU 次數、大小不同</td><td>版本不對。用 <code>git log -1</code> 確認，再重編一次</td></tr>
+<tr><td><code>找不到 QEMU</code> 或 <code>找不到 ARM GCC</code></td><td>還沒跑 <code>scripts/setup.sh</code></td></tr>
+<tr><td>3.9 節的 heap 讀到 0</td><td>QEMU 還沒跑到那裡就被問了。把指令裡的 <code>sleep 1</code> 改長一點</td></tr>
+<tr><td>編譯訊息的順序不同</td><td>正常，編譯是平行的</td></tr>
+<tr><td>跑得比較慢</td><td>正常。只有模擬時間每次相同，真實時間看你的電腦</td></tr>
+</tbody>
+</table>
+
+<h2 id="s11">3.11　常見錯誤</h2>
+<div class="errs">
+<div><h4>只送出 BOOT 就沒有聲音</h4><p><strong>原因</strong>：三個 handler 沒接上，CPU 停在啟動檔的無窮迴圈。</p><p><strong>做法</strong>：保留 <code>configCHECK_HANDLER_INSTALLATION</code>，用 <code>nm</code> 看位址是不是和 <code>Default_Handler</code> 相同。SysTick 不在核對範圍內，要自己看。</p></div>
+<div><h4>從範本複製設定檔，一啟動就 assert</h4><p><strong>原因</strong>：範本把 <code>configMAX_SYSCALL_INTERRUPT_PRIORITY</code> 設成 0。</p><p><strong>做法</strong>：填 <code>5 &lt;&lt; 4</code>，左移的位數等於 8 減掉硬體做了幾個位元。</p></div>
+<div><h4>紀錄全對，實際時間卻不對</h4><p><strong>原因</strong>：時脈填錯。韌體用自己的 tick 量自己，看不出來。</p><p><strong>做法</strong>：和韌體以外的東西比。這裡是讀 SysTick 暫存器，第 2 步在板子上會和電腦的時鐘比。</p></div>
+<div><h4>task 收到的參數變成亂碼</h4><p><strong>原因</strong>：傳了 <code>main()</code> 區域變數的位址，排程器啟動後那塊 stack 就換人用了。</p><p><strong>做法</strong>：宣告成 <code>static</code>。這一條是讀核心原始碼得到的，沒有另外做實驗。</p></div>
+<div><h4>模擬 60 秒要等快一分鐘</h4><p><strong>原因</strong>：idle task 在空轉，模擬器得一條一條執行。</p><p><strong>做法</strong>：idle hook 執行 <code>WFI</code>。實測從 47 秒降到 4 秒。</p></div>
+</div>
+
+<h2 id="s12">3.12　小結與自我測驗</h2>
+<p>核心已經能換手，出錯也說得出位置，但目前只有一個 task，看不出 FreeRTOS 的好處。下一步（Step 4）會把第 1 步的兩個 LED 和阻塞工作拆成各自的 task，看 LED 還會不會被拖慢。</p>
+<details><summary>心跳 task 等待的 500 ms 裡，CPU 在執行誰？</summary><p>idle task。它每一圈執行 <code>WFI</code> 睡著，每 1 ms 被 SysTick 叫醒一次，發現沒有人要換手，就繼續睡。</p></details>
+<details><summary>為什麼第一次換手發生在任何 tick 之前？</summary><p>因為它不是時間到了，而是心跳 task 自己呼叫 <code>xTaskDelayUntil()</code> 要求等待。核心馬上觸發 PendSV，把 CPU 交給 idle。</p></details>
+<details><summary>硬體如果做了 3 個優先權位元，想設成 5，該怎麼寫？</summary><p><code>5 &lt;&lt; 5</code>。做了 3 位代表低 5 位無效，要左移 8 − 3＝5 位。</p></details>
+<details><summary>把 configCHECK_FOR_STACK_OVERFLOW 設成 2，就可以隨便給 stack 大小嗎？</summary><p>不行。它只看最末端 16 bytes，而且要等到換手才檢查。寫入跳過那一段，或是溢位先弄壞了核心，它都來不及說話。</p></details>
+
+<nav class="chap"><a href="index.html">↑ 目錄</a><span class="off">← 沒有前一章</span><span class="off next">下一章還沒寫 →</span></nav>
+</div>
+</body>
+</html>

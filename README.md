@@ -8,10 +8,16 @@
 | 項目 | 狀態 |
 |---|---|
 | Step 1：骨架、工具鏈、裸機基線 | 在一台雲端 Ubuntu 24.04 上通過（QEMU）。使用者的電腦還沒重建過 |
-| 在 Black Pill 上執行 | **還沒有。** `blackpill` 韌體只編譯過，沒有燒進任何板子 |
-| FreeRTOS | 還沒放進來，Step 3 才開始 |
+| Step 2：上板 | **還沒做**，需要 Black Pill 與 USB 轉 UART，先跳過 |
+| Step 3：FreeRTOS 核心與心跳 task | 在 QEMU 上通過，同一台雲端機器 |
+| 在 Black Pill 上執行 | **還沒有。** `blackpill` 的韌體只編譯過，沒有燒進任何板子 |
 
-目前的韌體是**沒有 FreeRTOS 的裸機版本**，會漏接按鍵。這是故意留著的對照組，數字在 [docs/baseline.md](docs/baseline.md)。
+每個板子都有兩個韌體，數字都在 [docs/baseline.md](docs/baseline.md)：
+
+- `superloop`：沒有 FreeRTOS 的裸機版本，會漏接按鍵。這是故意留著的對照組。
+- `rtos`：有 FreeRTOS，目前只有一個每 500 ms 送一筆心跳的 task。後面的 step 都加在它上面。
+
+教學頁在 [docs/index.html](docs/index.html)。GitHub 只會顯示原始碼，請 clone 之後用瀏覽器打開。
 
 ## 從零重建（Ubuntu 24.04，x86_64）
 
@@ -24,8 +30,8 @@ sudo apt install build-essential cmake ninja-build git curl python3 procps
 其他工具都裝在 repo 目錄裡，不動系統。下載約 330 MB，解開後約 2 GB：
 
 ```bash
-scripts/setup.sh      # ARM GCC、QEMU、CMSIS、Unity，版本都釘死；可以重複執行
-scripts/test_all.sh   # 編兩個韌體，跑完所有不需要板子的測試
+scripts/setup.sh      # ARM GCC、QEMU、CMSIS、FreeRTOS 核心、Unity，版本都釘死；可以重複執行
+scripts/test_all.sh   # 編兩種板子的韌體，跑完所有不需要板子的測試
 ```
 
 最後一行出現 `test_all: 全部通過` 就是成功。
@@ -36,13 +42,14 @@ scripts/test_all.sh   # 編兩個韌體，跑完所有不需要板子的測試
 cmake --preset qemu && cmake --build --preset qemu            # 模擬器用的韌體
 cmake --preset blackpill && cmake --build --preset blackpill  # 板子用的韌體
 scripts/sim_test.sh                                           # 只跑裸機基線
+scripts/rtos_test.sh                                          # 只跑 FreeRTOS 心跳，並列出韌體大小
 ```
 
-`sim_test.sh` 的紀錄放在 `build/sim/`：`uart.log` 是韌體送出的事件，`qemu.log` 是模擬器記下的暫存器存取。
+紀錄分別放在 `build/sim/` 與 `build/sim-rtos/`：`uart.log` 是韌體送出的事件，`qemu.log` 是模擬器記下的暫存器存取。
 
-## 兩個韌體
+## 兩種板子
 
-QEMU 沒有 F411，用的是相近的 STM32F405。同一份原始碼編出兩個韌體，差異只在 `board/qemu/` 和 `board/blackpill/`。
+QEMU 沒有 F411，用的是相近的 STM32F405。同一份原始碼替模擬器和板子各編一次，差異只在 `board/qemu/` 和 `board/blackpill/`。
 
 **QEMU 通過只代表共用的邏輯正確**，證明不了時脈、腳位和任何時間數字。詳細對照見 ROADMAP 2.3 節。
 
@@ -51,10 +58,11 @@ QEMU 沒有 F411，用的是相近的 STM32F405。同一份原始碼編出兩個
 | 目錄 | 內容 |
 |---|---|
 | `app/` | 應用程式。`proto.c` 是純邏輯，可以在 PC 上測 |
+| `config/` | FreeRTOS 核心的設定 |
 | `board/` | 硬體層與連結腳本 |
 | `scripts/` | 安裝、模擬、判定 |
 | `tests/` | 單元測試與腳本測試 |
-| `docs/` | [UART 事件格式](docs/protocol.md)、[基線與踩坑](docs/baseline.md) |
+| `docs/` | [教學頁](docs/index.html)、[UART 事件格式](docs/protocol.md)、[基線與踩坑](docs/baseline.md) |
 
 ## 授權
 

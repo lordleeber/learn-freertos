@@ -188,5 +188,89 @@ class LedStats(unittest.TestCase):
         self.assertTrue(any("沒有交替" in e for e in r.errors))
 
 
+class Beats(unittest.TestCase):
+    """心跳每 500 ms 一筆，第一筆在 500 ms，編號從 0 開始。"""
+
+    @staticmethod
+    def beats(times):
+        return log(BOOT, *((ms, "BEAT", i) for i, ms in enumerate(times)))
+
+    def errs(self, lines, **kw):
+        return cl.check(lines, beat_ms=500, **kw).errors
+
+    def test_sixty_seconds_is_120_beats(self):
+        r = cl.check(self.beats(range(500, 60001, 500)), beat_ms=500)
+        self.assertEqual((r.errors, r.beats), ([], 120))
+
+    def test_too_few_beats_fails(self):
+        # 週期正確但中途就停了：最後時間由另一種事件撐到 60 秒
+        lines = self.beats(range(500, 59001, 500))
+        lines.append(line(len(lines), 60000, "LED", 0, 1))
+        self.assertTrue(any("心跳應有" in e for e in self.errs(lines)))
+
+    def test_no_beats_at_all_fails(self):
+        self.assertTrue(any("心跳應有" in e for e in self.errs(log(BOOT, (60000, "LED", 0, 1)))))
+
+    def test_wrong_period_fails_even_if_count_is_close(self):
+        times = [*range(500, 5001, 500)]
+        times[4] += 30
+        self.assertTrue(any("間隔" in e for e in self.errs(self.beats(times))))
+
+    def test_first_beat_late_fails(self):
+        self.assertTrue(any("間隔" in e for e in self.errs(self.beats([900, 1400, 1900]))))
+
+    def test_skipped_beat_number_fails(self):
+        lines = log(BOOT, (500, "BEAT", 0), (1000, "BEAT", 2))
+        self.assertTrue(any("心跳編號" in e for e in self.errs(lines)))
+
+    def test_beat_number_must_be_a_number(self):
+        self.assertTrue(any("參數" in e for e in self.errs(log(BOOT, (500, "BEAT", "x")))))
+
+
+class Asserts(unittest.TestCase):
+    LINES = log(BOOT, (0, "ASSERT", "port.c", 343))
+
+    def test_assert_fails_and_says_where(self):
+        self.assertTrue(any("port.c:343" in e for e in cl.check(self.LINES).errors))
+
+    def test_expected_assert_passes(self):
+        self.assertEqual(cl.check(self.LINES, expect_assert="port.c:343").errors, [])
+
+    def test_assert_somewhere_else_fails(self):
+        for other in ("port.c:342", "tasks.c:343"):
+            with self.subTest(other):
+                self.assertTrue(cl.check(self.LINES, expect_assert=other).errors)
+
+    def test_expected_assert_missing_fails(self):
+        self.assertTrue(cl.check(log(BOOT, (500, "BEAT", 0)), expect_assert="port.c:343").errors)
+
+    def test_firmware_must_stop_after_assert(self):
+        lines = log(BOOT, (0, "ASSERT", "port.c", 343), (500, "BEAT", 0))
+        self.assertTrue(any("沒有停住" in e for e in cl.check(lines, expect_assert="port.c:343").errors))
+
+    def test_line_cut_short_by_the_assert_is_reported(self):
+        lines = [line(0, *BOOT), "$1,500,BE", line(2, 500, "ASSERT", "port.c", 888)]
+        errors = cl.check(lines).errors
+        self.assertTrue(any("格式不對" in e for e in errors))
+        self.assertTrue(any("port.c:888" in e for e in errors))
+
+
+class Fpu(unittest.TestCase):
+    # 31 個暫存器從 1～31 開始，每圈各加 step：496 + 31 * step * rounds
+    GOOD = [(6, "FPU", 0, 1, 20000, 620496), (9, "FPU", 1, 2, 20000, 1240496)]
+
+    def test_correct_sums_pass(self):
+        self.assertEqual(cl.check(log(BOOT, *self.GOOD), min_fpu=1).errors, [])
+
+    def test_wrong_sum_fails_without_being_asked(self):
+        lines = log(BOOT, (6, "FPU", 0, 1, 20000, 620497))
+        self.assertTrue(any("浮點" in e for e in cl.check(lines).errors))
+
+    def test_each_task_must_report_enough(self):
+        lines = log(BOOT, *self.GOOD, (12, "FPU", 0, 1, 20000, 620496))
+        self.assertEqual(cl.check(lines, min_fpu=1).errors, [])
+        self.assertTrue(any("task 1" in e for e in cl.check(lines, min_fpu=2).errors))
+
+
 if __name__ == "__main__":
     unittest.main()

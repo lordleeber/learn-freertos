@@ -2,19 +2,31 @@
 add_library(unity STATIC "${THIRD_PARTY}/unity/src/unity.c")
 target_include_directories(unity SYSTEM PUBLIC "${THIRD_PARTY}/unity/src")
 
-add_executable(test_proto unit/test_proto.c "${CMAKE_SOURCE_DIR}/app/proto.c")
-target_include_directories(test_proto PRIVATE "${CMAKE_SOURCE_DIR}/app")
-target_compile_options(test_proto PRIVATE ${WARNINGS} -fsanitize=address,undefined)
-target_link_options(test_proto PRIVATE -fsanitize=address,undefined)
-target_link_libraries(test_proto PRIVATE unity)
-add_test(NAME unit_proto COMMAND test_proto)
+# add_unit_test(<名稱> <app/ 裡要測的檔案...>)：原始檔是 unit/test_<名稱>.c
+function(add_unit_test name)
+    list(TRANSFORM ARGN PREPEND "${CMAKE_SOURCE_DIR}/")
+    add_executable(test_${name} unit/test_${name}.c ${ARGN})
+    target_include_directories(test_${name} PRIVATE "${CMAKE_SOURCE_DIR}/app" "${CMAKE_SOURCE_DIR}/board")
+    target_compile_options(test_${name} PRIVATE ${WARNINGS} -fsanitize=address,undefined)
+    target_link_options(test_${name} PRIVATE -fsanitize=address,undefined)
+    target_link_libraries(test_${name} PRIVATE unity)
+    add_test(NAME unit_${name} COMMAND test_${name})
+endfunction()
+
+add_unit_test(proto app/proto.c)
+add_unit_test(event app/event.c app/proto.c)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME py_check_log
     COMMAND Python3::Interpreter -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/py")
 
-# 這幾項要先編好 qemu 韌體，scripts/test_all.sh 會照順序做
-foreach(name link_limit lifecycle repeatable)
+# 教學頁：docs/*.html 要和模板一致（節錄因此和程式逐字相同），連結與圖的結構也要對
+add_test(NAME book_in_sync COMMAND "${CMAKE_SOURCE_DIR}/scripts/build_book.py" --check)
+add_test(NAME book_structure
+    COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/scripts/check_book.py" "${CMAKE_SOURCE_DIR}/docs")
+
+# 這幾項要先編好 qemu 韌體，heartbeat 還要 blackpill 的（列大小用），scripts/test_all.sh 會照順序做
+foreach(name link_limit lifecycle repeatable heartbeat rtos_asserts fpu_context tick_rate)
     add_test(NAME sh_${name} COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/sh/test_${name}.sh")
-    set_tests_properties(sh_${name} PROPERTIES TIMEOUT 120)
+    set_tests_properties(sh_${name} PROPERTIES TIMEOUT 180)
 endforeach()

@@ -1,0 +1,42 @@
+<!-- rev: WORK -->
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>從零學 FreeRTOS</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+TC:wght@400;500;700&amp;display=swap">
+<style>
+@@CSS@@
+</style>
+</head>
+<body>
+<div class="page">
+<h1>從零學 FreeRTOS</h1>
+<p class="lead">這本書跟著 learn-freertos 這個 repo 一起長：每完成一個 step，就多一章。先在 QEMU 模擬器裡把邏輯做對，再搬到 STM32F411 的 Black Pill 上。</p>
+
+<h2>章節</h2>
+<div class="cards">
+<div>
+<h4><a href="step03.html">第 3 步：把 CPU 交給 FreeRTOS</a></h4>
+<p>核心怎麼編進韌體、怎麼接上三個中斷，然後跑起第一個 task。</p>
+</div>
+</div>
+<p>第 1 步（骨架與裸機基線）沒有教學頁，內容看 repo 的 <code>README.md</code> 與 <code>docs/baseline.md</code>。第 2 步要用到板子，還沒做。</p>
+
+<h2>怎麼讀</h2>
+<ul>
+<li>假設你會 C（指標、結構、函式），沒用過 FreeRTOS，對 Cortex-M 的中斷和暫存器不熟。</li>
+<li>綠色左邊條的方塊是要你執行的指令，一律在 repo 的根目錄執行。第一次請先照 <code>README.md</code> 裝好系統套件，再跑 <code>scripts/setup.sh</code>。</li>
+<li>輸出都是實際跑出來的。每一章停在它那一步完成時的程式，之後不再改；要重現那一章的輸出，就切回那個版本，章裡會寫怎麼切。</li>
+</ul>
+<p>圖上的顏色代表「誰在執行」，每一章都一樣：</p>
+<ul class="legend">
+<li style="--c:var(--app)">我們寫的程式</li>
+<li style="--c:var(--ker)">FreeRTOS 核心</li>
+<li style="--c:var(--hw)">硬體</li>
+<li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
+</ul>
+</div>
+</body>
+</html>

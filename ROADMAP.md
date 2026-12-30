@@ -4,7 +4,7 @@
 
 - 規劃方法：[`project-bootstrap`](https://github.com/poyilee1030/mySkills/blob/main/project-bootstrap/SKILL.md)。step-1 合併之後，每一步用 [`step-execution`](https://github.com/poyilee1030/mySkills/blob/main/step-execution/SKILL.md) 執行。
 - 本文版本與相容性的查證日期：**2026-12-30**，來源編號 `[n]` 對應文末「查證來源」。
-- **目前進度：Step 1 的 QEMU 部分在雲端通過。** 使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
+- **目前進度：Step 1、Step 3 在雲端的 QEMU 上通過。** Step 2 要用到板子，先跳過，還沒做。使用者的電腦還沒重建過，也沒有任何東西在板子上跑過。
 - 2026-12-30 改版：主板由 STM32F103C8T6 換成 Black Pill，模擬器由 Renode 換成 QEMU，並多了一步「上板總驗」（Step 9），理由見第 7 節 D6～D8。
 
 ## 1. 專案目標
@@ -270,13 +270,13 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 **目標**：上游核心在本專案的啟動程式與設定下正常排程一個 task。
 
-- [ ] 用核心自帶的 CMake，port 選 `GCC_ARM_CM4F`，heap 選 `heap_4`
-- [ ] 從核心的範本寫 `FreeRTOSConfig.h`：時脈取自硬體層（QEMU 168 MHz、板子 100 MHz）、tick 1 kHz、`configMAX_SYSCALL_INTERRUPT_PRIORITY` 設 `5 << 4`（G4）、`configCHECK_FOR_STACK_OVERFLOW` 設 2
-- [ ] 接上 SVC、PendSV、SysTick 三個 handler，保留 `configCHECK_HANDLER_INSTALLATION`
-- [ ] `configASSERT` 要印出檔名與行號再停住
-- [ ] 加一條檢查：stack 大小一律用以 byte 換算的巨集填寫，避免單位搞混（G5）
-- [ ] idle hook 執行 `WFI`，模擬才跑得快
-- [ ] 心跳 task：每 500 ms 送一筆事件
+- [x] 用核心自帶的 CMake，port 選 `GCC_ARM_CM4F`，heap 選 `heap_4`
+- [x] 從核心的範本寫 `FreeRTOSConfig.h`：時脈取自硬體層（QEMU 168 MHz；板子目前是 16 MHz，Step 2 設好 PLL 之後自動變成 100 MHz）、tick 1 kHz、`configMAX_SYSCALL_INTERRUPT_PRIORITY` 設 `5 << 4`（G4）、`configCHECK_FOR_STACK_OVERFLOW` 設 2
+- [x] 接上 SVC、PendSV、SysTick 三個 handler，保留 `configCHECK_HANDLER_INSTALLATION`
+- [x] `configASSERT` 要印出檔名與行號再停住
+- [x] 加一條檢查：stack 大小一律用以 byte 換算的巨集填寫，避免單位搞混（G5）
+- [x] idle hook 執行 `WFI`，模擬才跑得快
+- [x] 心跳 task：每 500 ms 送一筆事件
 
 **驗收**
 
@@ -284,6 +284,12 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - [PC] 三個負向測試都要停在 assert 並印出位置：優先權設 0、PendSV 沒接、`VTOR` 指錯。
 - [PC] 兩個 task 都用 FPU 時，計算結果不互相污染（G9）。
 - [PC] 腳本印出 flash 與 SRAM 用量，寫進基線。
+
+**現況**：以上 [PC] 驗收在雲端的 QEMU 通過，數字在 [`docs/baseline.md`](docs/baseline.md)，教學頁是 [`docs/step03.html`](docs/step03.html)。比原訂多做了三件事：
+
+- 負向測試多一種「優先權忘了左移」（填 5 而不是 `5 << 4`）。它和填 0 停在同一行。
+- 從模擬器直接讀 SysTick 的重載值。時脈填錯時，UART 的毫秒數會跟著一起錯，光看紀錄看不出來。
+- FPU 測試附一個對照組：關掉硬體的自動保存後，判定必須抓到算錯。
 
 ### Step 4：兩個 task、兩個 LED
 
@@ -321,7 +327,8 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 **目標**：stack 溢位、記憶體不足、非法存取發生時，PC 端都能收到原因，而不是只看到當機。
 
-- [ ] stack 溢位 hook、malloc 失敗 hook、HardFault handler（印出 PC、LR、故障狀態暫存器）
+- [ ] stack 溢位 hook、malloc 失敗 hook、HardFault handler（印出 PC、LR、故障狀態暫存器）。Step 3 已有最簡單的溢位 hook，只會停在 assert，不會說是哪個 task
+- [ ] 處理溢位檢查的兩個盲點（Step 3 實測）：溢位跳過最末端 16 bytes 時抓不到；第一個建立的 task 緊鄰核心變數，溢位會先弄壞核心，hook 來不及執行
 - [ ] 故障輸出用輪詢方式直接寫 UART，不依賴核心
 - [ ] 狀態回報：每個 task 的 stack 餘裕、CPU 使用率、heap 歷史最低剩餘
 - [ ] 每種故障一個測試用的觸發方式，正式版編譯時關掉
@@ -494,6 +501,8 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - **D7 模擬器用 QEMU，不用 Renode。** 使用者指定先在 QEMU 做。QEMU 已經實際跑通（2.4 節），Renode 還沒有。代價是 QEMU 的 F4 沒有 GPIO、DMA 和看門狗；Renode 1.17.1 的 F4 平台檔列有這些周邊 [18]，所以留作後備。
 - **D8 QEMU 與實機分開驗，實機集中在 Step 9。** 這樣核心觀念的學習不會被硬體卡住。代價是實機問題較晚才出現，所以 Step 2 建議早做，Step 9 也標為風險最高。
 - **D9 編兩個韌體，不在執行時判斷板子。** 執行時判斷可以讓兩邊跑同一個檔案，但會把模擬器專用的程式帶進實機韌體。改成編譯時二選一，並把差異限制在兩個目錄裡。
+
+- **D10 裸機韌體 `superloop` 留著，和 FreeRTOS 韌體 `rtos` 並存。** Step 2 的實機基線要用裸機版，Step 5 也要拿它對照。代價是每次多編一個韌體，而且毫秒時基要有兩份實作，因為 SysTick 只有一個，FreeRTOS 韌體要讓給核心。
 
 ### 後備方案
 

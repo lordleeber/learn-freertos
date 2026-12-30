@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # 在 QEMU 跑一次韌體：依固定的時間表按按鍵、收 UART、交給 check_log.py 判定。
 #
-# 用法：scripts/sim_test.sh [輸出目錄]        預設 build/sim
+# 用法：scripts/sim_test.sh [輸出目錄 [check_log.py 的參數...]]        預設 build/sim
+#   沒有給判定參數時，跑的是裸機基線：核對按鍵，並容許阻塞工作造成的漏接。
+#   有給時就照給的判定，不核對按鍵。LED 的暫存器寫入每次都核對。
 #
 # 環境變數（平常不必設）：
+#   SIM_FIRMWARE  要跑哪個 .bin，預設是裸機的 build/qemu/superloop.bin
 #   SIM_PRESSES   按幾次按鍵，預設 20
 #   SIM_LIMIT_S   最多跑幾秒（真實時間），預設 60
 #   SIM_UNTIL_MS  跑到模擬時間的第幾毫秒，預設是最後一次按鍵之後 1 秒
@@ -14,7 +17,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 QEMU=$ROOT/.tools/qemu-arm/bin/qemu-system-arm
-FIRMWARE=$ROOT/build/qemu/firmware.bin
+FIRMWARE=${SIM_FIRMWARE:-$ROOT/build/qemu/superloop.bin}
 LIMIT=${SIM_LIMIT_S:-60}
 
 # 少了 pgrep，下面的殘留檢查會變成永遠通過
@@ -24,6 +27,8 @@ command -v pgrep >/dev/null || { echo "sim: 找不到 pgrep，請安裝 procps" 
 
 mkdir -p "${1:-$ROOT/build/sim}"
 OUT=$(cd "${1:-$ROOT/build/sim}" && pwd)
+JUDGE=("${@:2}")
+((${#JUDGE[@]})) || JUDGE=(--presses "$OUT/presses.json" --allow-missed-in-work)
 RUN=$(mktemp -d "${TMPDIR:-/tmp}/sim.XXXXXXXX") # 名稱唯一，pgrep 靠它認出這一次的程序
 pids=()
 
@@ -86,5 +91,4 @@ if ((code != 0)); then
     exit 2
 fi
 
-python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" --presses "$OUT/presses.json" \
-    --gpio-log "$OUT/qemu.log" --allow-missed-in-work
+python3 "$ROOT/scripts/check_log.py" "$OUT/uart.log" --gpio-log "$OUT/qemu.log" "${JUDGE[@]}"

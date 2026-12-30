@@ -11,7 +11,7 @@ case_() { # <名稱> <C 宣告> <預期：fail:區域名稱 或 ok>
     printf '%s\n' "$2" >"$WORK/$name.c"
     cmake -S "$ROOT" -B "$WORK/$name" -G Ninja -DBOARD=qemu -DEXTRA_SOURCE="$WORK/$name.c" \
         -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/arm-none-eabi.cmake" >/dev/null
-    if cmake --build "$WORK/$name" >"$WORK/$name.log" 2>&1; then
+    if cmake --build "$WORK/$name" --target superloop >"$WORK/$name.log" 2>&1; then
         [[ $want == ok ]] || { echo "$name：應該連結失敗，卻成功了"; exit 1; }
         grep -Eq "(9[0-9]|100)\.[0-9]+%" "$WORK/$name.log" ||
             { cat "$WORK/$name.log"; echo "$name：陣列沒有真的放進韌體"; exit 1; }

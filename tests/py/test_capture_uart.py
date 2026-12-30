@@ -49,6 +49,23 @@ class Capture(unittest.TestCase):
         self.assertEqual(p.wait(5), 3)
         self.assertEqual(self.out.read_bytes(), b"$0,0,A*00\n")
 
+    def test_assert_ends_the_capture_without_waiting_for_the_deadline(self):
+        # 韌體停住之後時間不會再走，等 --until-ms 只會等到逾時
+        p = self.start(60000)
+        with open(self.fifo, "wb", buffering=0) as w:
+            w.write(b"$0,0,BOOT*00\n$1,0,ASSERT,port.c,343*00\n")
+            self.assertEqual(p.wait(5), 0)
+        self.assertTrue(self.out.read_bytes().endswith(b"ASSERT,port.c,343*00\n"))
+
+    def test_lines_after_an_assert_are_kept_so_they_can_be_judged(self):
+        p = self.start(60000)
+        with open(self.fifo, "wb", buffering=0) as w:
+            w.write(b"$0,0,ASSERT,port.c,343*00\n")
+            time.sleep(0.1)
+            w.write(b"$1,500,BEAT,0*00\n")
+            self.assertEqual(p.wait(5), 0)
+        self.assertIn(b"BEAT", self.out.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()
