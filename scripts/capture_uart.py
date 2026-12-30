@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """從 --input（FIFO 或檔案）收 UART 輸出，寫出完整的行，直到事件時間到達 --until-ms 為止。
 
-收到 ASSERT 也會停：韌體停住之後時間不再走，等下去只會逾時。停之前多收半秒，
+收到 FAULT 或 ASSERT 也會停：韌體停住之後時間不再走，等下去只會逾時。停之前多收半秒，
 如果韌體其實沒有停住，後面的事件會留在紀錄裡給 check_log.py 判定。
 
 只決定何時停，不判斷對錯；對錯由 check_log.py 負責。
-結束碼：0 收到指定時間或 ASSERT；3 對方先斷線。
+結束碼：0 收到指定時間或韌體停機；3 對方先斷線。
 """
 import argparse
 import os
 import select
 import sys
 
-AFTER_ASSERT_S = 0.5
+AFTER_HALT_S = 0.5
 
 
 def fields(line):
@@ -26,15 +26,15 @@ def tick(line):
         return -1
 
 
-def is_assert(line):
-    return fields(line)[2:3] == [b"ASSERT"]
+def is_halt(line):
+    return fields(line)[2:3] in ([b"FAULT"], [b"ASSERT"])
 
 
 def capture(fd, out, until_ms):
     """回傳結束碼。直接讀 fd 而不用檔案物件，因為 select 看不到檔案物件裡的緩衝。"""
     pending, halted = b"", False
     while True:
-        if halted and not select.select([fd], [], [], AFTER_ASSERT_S)[0]:
+        if halted and not select.select([fd], [], [], AFTER_HALT_S)[0]:
             return 0
         chunk = os.read(fd, 65536)
         if not chunk:
@@ -44,7 +44,7 @@ def capture(fd, out, until_ms):
             out.write(line + b"\n")
             if tick(line) >= until_ms:
                 return 0
-            halted = halted or is_assert(line)
+            halted = halted or is_halt(line)
 
 
 def main():

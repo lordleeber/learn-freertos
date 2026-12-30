@@ -31,6 +31,18 @@ static void test_u32_max_and_zero(void)
     TEST_ASSERT_EQUAL_STRING_LEN("$4294967295,0,X*", buf, 16);
 }
 
+static void test_hex_is_always_eight_digits(void)
+{
+    char buf[PROTO_LINE_MAX + 1];
+    proto_msg m;
+
+    proto_begin(&m, buf, sizeof buf, 0, 0, "X");
+    proto_hex32(&m, 0x82u);
+    proto_hex32(&m, 0xFEDCBA98u);
+    TEST_ASSERT_NOT_EQUAL(0, proto_end(&m));
+    TEST_ASSERT_EQUAL_STRING_LEN("$0,0,X,00000082,fedcba98*", buf, 25);
+}
+
 static void test_string_argument_cannot_break_framing(void)
 {
     char buf[PROTO_LINE_MAX + 1];
@@ -88,6 +100,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_documented_example);
     RUN_TEST(test_u32_max_and_zero);
+    RUN_TEST(test_hex_is_always_eight_digits);
     RUN_TEST(test_string_argument_cannot_break_framing);
     RUN_TEST(test_longest_line_fits_exactly);
     RUN_TEST(test_too_long_is_refused_not_truncated);

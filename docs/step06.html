@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>第 6 步：出事時，說得出是誰、為什麼</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+TC:wght@400;500;700&amp;display=swap">
+<style>
+/* 全書共用的樣式。只做暗色：黑色電路板、鍍金焊盤、藍色 LED。
+   顏色＝誰在執行，每一章都一樣：
+     --app 我們寫的程式   --ker FreeRTOS 核心   --hw 硬體   --pc 電腦端（腳本、QEMU） */
+:root {
+  color-scheme: dark;
+  --bg: #0f1113; --panel: #171a1d; --panel-2: #1e2226; --line: #2f353b;
+  --fg: #dfe4e8; --muted: #9aa4ad; --strong: #f5f7f8;
+  --app: #7fd1a0; --ker: #6cb6ff; --hw: #dfb765; --pc: #c9a7ff;
+  --ok: #7fd1a0; --bad: #ff8a80; --term: #f0d58c;
+  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "WenQuanYi Zen Hei", sans-serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16.5px/1.8 var(--sans); }
+.page { max-width: 67.5rem; margin: 0 auto; padding: 1.25rem; }
+a { color: var(--ker); }
+h1 { margin: .3rem 0 .8rem; font-size: 2.4rem; line-height: 1.25; color: var(--strong); }
+h2 { margin: 4rem 0 1rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: 1.65rem; line-height: 1.4; color: var(--strong); }
+h3 { margin: 2.2rem 0 .7rem; font-size: 1.18rem; line-height: 1.5; color: var(--strong); }
+p, ul, ol { margin: 0 0 1rem; }
+li { margin-bottom: .35rem; }
+strong { color: var(--strong); }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .term { color: var(--term); }
+code, pre { font-family: var(--mono); font-variant-ligatures: none; }
+code { font-size: .87em; background: var(--panel-2); padding: .1em .35em; border-radius: 4px; }
+pre { margin: 0; overflow-x: auto; font-size: .84rem; line-height: 1.65; }
+
+/* 導覽列與章首 */
+nav.chap { display: flex; gap: 1.5rem; padding: .6rem 0; font-size: .92rem; }
+nav.chap .next { margin-left: auto; }
+nav.chap .off { color: var(--muted); }
+.badge { display: inline-block; padding: .1rem .7rem; border-radius: 4px; background: var(--hw); color: #17120a; font-weight: 700; }
+.lead { font-size: 1.12rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.legend li { margin: 0; }
+.legend li::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; border-radius: 2px; background: var(--c); }
+
+/* 表格、卡片、說明框 */
+table { width: 100%; margin: 0 0 1.4rem; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: .55rem .8rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; background: var(--panel); }
+td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.new { color: var(--app); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin: 0 0 1.4rem; }
+.cards > div, .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.cards h4, .box h4 { margin: 0 0 .5rem; font-size: 1.03rem; color: var(--strong); }
+.cards > div > :last-child, .box > :last-child { margin-bottom: 0; }
+.box { margin: 0 0 1.4rem; }
+.box table { margin-top: .6rem; }
+
+/* 指令、輸出、節錄：三種要一眼分得出來 */
+.cmd, .out, figure { margin: 0 0 1.4rem; }
+.cmd > p, .out > p, .code > .cap { margin: 0; padding: .35rem .9rem; font-size: .84rem; color: var(--muted); }
+.cmd { background: #14211a; border-left: 4px solid var(--app); border-radius: 0 8px 8px 0; }
+.cmd > p { color: var(--app); }
+.cmd pre { padding: 0 .9rem .8rem; }
+.out { background: #0a0b0c; border: 1px solid var(--line); border-radius: 8px; }
+.out pre { padding: 0 .9rem .8rem; color: #c4ccd3; }
+.mk { color: var(--term); font-weight: 400; }
+ol.notes { list-style: none; padding: 0; }
+.code { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.code > .cap { background: var(--panel-2); }
+.code > .cap b { color: var(--fg); font-family: var(--mono); font-weight: 500; margin-right: .6em; }
+.code pre { padding: .6rem 0; }
+.ln { display: block; padding: 0 .9rem 0 4.2rem; min-height: 1.65em; min-width: max-content; }
+.ln::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-left: -3.7rem; margin-right: 1.1rem; text-align: right; color: #66707a; user-select: none; }
+.ln.hl { background: #29303a; box-shadow: inset 4px 0 0 var(--ker); }
+.code i { font-style: normal; }
+.cmt { color: #93a18f; } .str { color: #e6b98a; } .pre, .kw { color: #8fc1ff; } .num { color: #d9c08a; } .type { color: #86d3cd; }
+
+/* 手繪圖。class 名稱是 check_book.py 認得的那一組 */
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1rem .8rem; }
+.fig svg { display: block; width: 100%; height: auto; }
+.fig figcaption { margin-top: .6rem; font-size: .93rem; color: var(--muted); }
+.fig svg text { font-family: var(--sans); font-variant-ligatures: none; }
+.s-lbl { fill: var(--fg); font-size: 13px; }
+.s-sm { fill: var(--muted); font-size: 11.5px; }
+.fig svg .s-mono { fill: var(--muted); font-size: 11.5px; font-family: var(--mono); }
+.fig svg .s-key { fill: var(--fg); font-size: 12.5px; font-family: var(--mono); }
+.s-box { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
+.s-app { stroke: var(--app); } .s-ker { stroke: var(--ker); } .s-hw { stroke: var(--hw); } .s-pc { stroke: var(--pc); }
+.f-app { fill: var(--app); } .f-ker { fill: var(--ker); } .f-hw { fill: var(--hw); } .f-pc { fill: var(--pc); } .f-bad { fill: var(--bad); }
+.arr { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+.fig svg a:hover rect { fill: #2a3038; }
+
+/* 常見錯誤與自我測驗 */
+.errs { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+.errs > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.2rem; }
+.errs h4 { margin: 0 0 .5rem; color: var(--bad); font-size: 1rem; }
+.errs p { margin: 0 0 .5rem; font-size: .95rem; }
+details { margin: 0 0 .7rem; padding: .7rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+summary { cursor: pointer; color: var(--strong); }
+details p { margin: .6rem 0 0; }
+</style>
+</head>
+<body>
+<div class="page">
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step05.html">← 第 5 步</a><span class="off next">下一章還沒寫 →</span></nav>
+
+<span class="badge">Step 6</span>
+<h1>出事時，說得出是誰、為什麼</h1>
+<p class="lead">到上一步為止，韌體當機時多半只是安靜地停住。這一步讓它在停住之前送出三件事：哪一種故障、哪個 task、細節是什麼。另外每 5 秒回報一次 stack、CPU 與記憶體的餘裕，在出事之前就看得到。</p>
+
+<table>
+<thead><tr><th>小節</th><th>檔案</th><th>做什麼</th></tr></thead>
+<tbody>
+<tr><td><a href="#s3">6.3</a></td><td class="new"><code>board/common/stack_guard.c</code>（新）</td><td>用硬體把 stack 最底部設成唯讀，溢位當場停下</td></tr>
+<tr><td><a href="#s2">6.2</a>、<a href="#s4">6.4</a></td><td class="new"><code>app/fault.c</code>（新）</td><td>所有出事的路都走到這裡：判斷種類、找出是誰、送出、停住</td></tr>
+<tr><td><a href="#s5">6.5</a></td><td class="new"><code>app/status.c</code>（新）</td><td>每 5 秒回報每個 task 的 stack 餘裕與 CPU 使用率</td></tr>
+<tr><td><a href="#s1">6.1</a></td><td class="new"><code>app/fault_trigger.c</code>（新）</td><td>故意出事，只編進測試韌體</td></tr>
+<tr><td>—</td><td><code>app/event.c</code></td><td>多了 <code>FAULT</code> 等幾種事件</td></tr>
+<tr><td>—</td><td><code>app/idle_hook.c</code></td><td>原本的 <code>rtos_hooks.c</code> 拆出來的 idle hook，內容不變</td></tr>
+</tbody>
+</table>
+
+<div class="cards">
+<div><h4>一句話總結</h4><p>當機不可怕，當機了卻不知道為什麼才可怕。越早停下來，離原因越近。</p></div>
+<div><h4>這章的主角</h4><p><strong>MPU</strong>：CPU 內建的記憶體警衛，可以規定某一段位址不准寫。<br><strong>HardFault</strong>：CPU 發現自己做了不可能的事時，進入的中斷。</p></div>
+<div><h4>這一步不做什麼</h4><p>不會自動復原，出事就停住等人看。自動重啟是第 13 步的看門狗。全部在 QEMU 上跑，MPU 也是模型，要到第 9 步才在真的 CPU 上驗。</p></div>
+</div>
+
+<p>圖上的顏色代表「誰在執行」：</p>
+<ul class="legend">
+<li style="--c:var(--app)">我們寫的程式</li>
+<li style="--c:var(--ker)">FreeRTOS 核心</li>
+<li style="--c:var(--hw)">硬體</li>
+<li style="--c:var(--pc)">電腦端（腳本、QEMU）</li>
+</ul>
+
+<h2 id="s1">6.1　故意把它弄壞，看它怎麼說</h2>
+<h3>先跑一次</h3>
+<p>這支測試編出十幾個會自己出事的韌體。幾乎每個都有一個名叫 <code>culprit</code> 的 task，在第 1 秒闖禍：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu &gt;/dev/null &amp;&amp; cmake --build --preset qemu &gt;/dev/null
+tests/sh/test_faults.sh</pre></div>
+<div class="out"><p>實際輸出</p><pre>stack：FAULT,STACK,culprit
+stack_skip：FAULT,STACK,culprit <b class="mk">①</b>
+heap：FAULT,HEAP,culprit
+cpu：FAULT,CPU,culprit <b class="mk">②</b>
+assert：FAULT,ASSERT,culprit
+low_stack：FAULT,ASSERT,culprit
+cpu_main：FAULT,CPU,main
+isr：FAULT,ASSERT,isr22 <b class="mk">③</b>
+stack_hook：FAULT,STACK,culprit
+stack_bare（沒有護欄）：沒有任何訊息，最後一行是 $12,1000,LED,0,1*4E <b class="mk">④</b>
+stack_skip_bare（沒有護欄）：200 ms 之後才出事，而且報成 CPU,isr14 <b class="mk">⑤</b>
+cpu：PC 0800070e 在 culprit_task() <b class="mk">⑥</b>
+== stack
+$13,1000,FAULT,STACK,culprit*62 <b class="mk">⑦</b>
+$14,1000,REGS,00000000,00000000*07
+$15,1000,FSR,00000092,40000000,2000047c*33
+== stack_skip
+$13,1000,FAULT,STACK,culprit*62
+$14,1000,REGS,00000000,00000000*07
+$15,1000,FSR,00000092,40000000,20000434*60
+== cpu
+$13,1000,FAULT,CPU,culprit*6A
+$14,1000,REGS,0800070e,08002399*54
+$15,1000,FSR,00008200,40000000,30000000*63
+== heap
+$13,1000,FAULT,HEAP,culprit*30
+$14,1000,HEAP,6320,6320*18
+區域變數 400 bytes 的函式：編譯時就擋下 <b class="mk">⑧</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 這種溢位跳過了核心會檢查的地方，現在也抓得到（6.3 節）。</li>
+<li><b class="mk">②</b> 讀一個不存在的位址，CPU 自己會發現（6.4 節）。</li>
+<li><b class="mk">③</b> 在中斷裡出事：報的是中斷編號，不是剛好被打斷的那個 task。</li>
+<li><b class="mk">④</b> 對照組，拿掉護欄：溢位弄壞了核心自己的變數，<strong class="bad">一句話都沒說就停了</strong>。</li>
+<li><b class="mk">⑤</b> 對照組，拿掉護欄：溢位弄壞了別人的記憶體，<strong class="bad">200 ms 之後才在別的地方出事</strong>。報的是 <code>isr14</code>，也就是核心換 task 的中斷，完全看不出兇手是 <code>culprit</code>。這種最難查。</li>
+<li><b class="mk">⑥</b> 回報的位址換算回去，正好是闖禍的函式。</li>
+<li><b class="mk">⑦</b> 停機時送出的完整三行，內容在 6.4 節拆開看。</li>
+<li><b class="mk">⑧</b> 有一種情況連護欄也擋不住，所以改在編譯時擋（6.3 節）。</li>
+</ol>
+
+<h2 id="s2">6.2　從闖禍到電腦端收到訊息</h2>
+<figure class="fig">
+<svg viewBox="0 0 900 300" role="img" aria-label="四種故障各由不同的人發現，全部走到 fault.c，關中斷後直接輪詢 UART 送出，然後停住">
+<defs><marker id="d1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#9aa4ad"/></marker></defs>
+<text class="s-sm" x="130" y="22" text-anchor="middle">出了什麼事</text><text class="s-sm" x="395" y="22" text-anchor="middle">誰發現的</text><text class="s-sm" x="720" y="22" text-anchor="middle">之後都走同一條路</text>
+<a href="#s3"><rect x="20" y="34" width="220" height="44" rx="6" class="s-box s-app"/><text class="s-lbl" x="130" y="61" text-anchor="middle">stack 溢位</text></a>
+<rect x="20" y="94" width="220" height="44" rx="6" class="s-box s-app"/><text class="s-lbl" x="130" y="121" text-anchor="middle">碰了不該碰的位址</text>
+<rect x="20" y="154" width="220" height="44" rx="6" class="s-box s-app"/><text class="s-lbl" x="130" y="181" text-anchor="middle">heap 給不出記憶體</text>
+<rect x="20" y="214" width="220" height="44" rx="6" class="s-box s-app"/><text class="s-lbl" x="130" y="241" text-anchor="middle">configASSERT 不成立</text>
+<rect x="300" y="34" width="190" height="104" rx="6" class="s-box s-hw"/><text class="s-lbl" x="395" y="72" text-anchor="middle">MPU、匯流排</text><text class="s-lbl" x="395" y="94" text-anchor="middle">→ HardFault 中斷</text><text class="s-sm" x="395" y="116" text-anchor="middle">當場停在那一條指令</text>
+<rect x="300" y="154" width="190" height="44" rx="6" class="s-box s-ker"/><text class="s-lbl" x="395" y="181" text-anchor="middle">pvPortMalloc()</text>
+<rect x="300" y="214" width="190" height="44" rx="6" class="s-box s-ker"/><text class="s-lbl" x="395" y="241" text-anchor="middle">核心或我們自己</text>
+<path class="arr" d="M240,56 H296" marker-end="url(#d1)"/><path class="arr" d="M240,116 H296" marker-end="url(#d1)"/><path class="arr" d="M240,176 H296" marker-end="url(#d1)"/><path class="arr" d="M240,236 H296" marker-end="url(#d1)"/>
+<a href="#s4"><rect x="560" y="60" width="320" height="52" rx="6" class="s-box s-app"/><text class="s-lbl" x="720" y="82" text-anchor="middle">fault.c：關掉所有中斷，找出是誰</text><text class="s-sm" x="720" y="101" text-anchor="middle">第二次進來就直接停住，避免無窮迴圈</text></a>
+<rect x="560" y="140" width="320" height="52" rx="6" class="s-box s-app"/><text class="s-lbl" x="720" y="162" text-anchor="middle">一個字一個字寫進 UART</text><text class="s-sm" x="720" y="181" text-anchor="middle">不用 queue、不等鎖、不靠核心</text>
+<rect x="560" y="220" width="320" height="44" rx="6" class="s-box s-pc"/><text class="s-lbl" x="720" y="247" text-anchor="middle">電腦端核對種類、名稱、細節</text>
+<path class="arr" d="M490,86 H556" marker-end="url(#d1)"/><path class="arr" d="M490,176 H526 V94" /><path class="arr" d="M490,236 H526 V176"/>
+<path class="arr" d="M720,112 V136" marker-end="url(#d1)"/><path class="arr" d="M720,192 V216" marker-end="url(#d1)"/>
+</svg>
+<figcaption>圖 6.1　出事的方式有很多種，出口只有一個。中間兩段刻意不依賴核心，因為這時核心的資料可能已經壞了。</figcaption>
+</figure>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/fault.c:51–65</b> 所有故障的第一步</p><pre><span class="ln" data-n="51"><i class="kw">static</i> <i class="kw">void</i> begin(<i class="kw">const</i> <i class="kw">char</i> *kind, <i class="kw">const</i> <i class="kw">char</i> *name)</span><span class="ln" data-n="52">{</span><span class="ln" data-n="53">    <i class="kw">static</i> <i class="kw">bool</i> entered;</span><span class="ln" data-n="54"></span><span class="ln" data-n="55">    <i class="cmt">/* 核心的 critical section 只擋優先權 5～15，這裡要連其他中斷都停掉 */</i></span><span class="ln hl" data-n="56">    __disable_irq();</span><span class="ln hl" data-n="57">    <i class="kw">if</i> (entered) { <i class="cmt">/* 回報的途中自己又出事，不要無窮遞迴 */</i></span><span class="ln" data-n="58">        <i class="kw">for</i> (;;) {</span><span class="ln" data-n="59">        }</span><span class="ln" data-n="60">    }</span><span class="ln" data-n="61">    entered = true;</span><span class="ln" data-n="62">    <i class="cmt">/* 出事的 task 可能只剩幾十 bytes 的 stack。之後不會再回去執行它，護欄那 128 bytes 就讓給這份報告用 */</i></span><span class="ln hl" data-n="63">    stack_guard_off();</span><span class="ln" data-n="64">    event_fault(kind, name);</span><span class="ln" data-n="65">}</span></pre></figure>
+<p>最後關掉的「護欄」是下一節的主角。先記得它要讓路：出事的 task 可能只剩幾十 bytes 的 stack，不關掉的話，送報告時會自己再撞上一次。</p>
+<h3>「是誰」沒有想像中簡單</h3>
+<table>
+<thead><tr><th>什麼時候出事</th><th>核心說目前的 task 是</th><th>我們回報</th></tr></thead>
+<tbody>
+<tr><td>task 正在執行</td><td>它自己</td><td>task 名稱</td></tr>
+<tr><td>中斷裡</td><td>剛好被打斷的那個，它是無辜的</td><td><code>isr</code> 加編號，例如 <code>isr22</code></td></tr>
+<tr><td>第一個 task 開始之前</td><td>等一下第一個要跑的，它還沒開始</td><td><code>main</code></td></tr>
+</tbody>
+</table>
+<p>分辨第一列與第三列的方法，是看出事時用的是哪一個 stack：task 用自己的，<code>main()</code> 和中斷用另一塊共用的（<a href="#s8">6.8 節</a>的第一題會再提到）。</p>
+
+<h2 id="s3">6.3　stack 護欄：讓溢位的第一步就踩到警報</h2>
+<div class="box">
+<h4>先認識 stack 溢位與 MPU</h4>
+<p>每個 task 的 stack 是一塊固定大小的記憶體，<strong>從高位址往低位址用</strong>。函式呼叫得越深、區域變數越大，就用得越低。用過頭就叫溢位，會寫到隔壁的東西。C 語言不會阻止你。</p>
+<p><strong>MPU</strong>（記憶體保護單元）是 Cortex-M4 內建的硬體。可以設定最多 8 段位址，規定能不能讀、能不能寫。違反時 CPU 馬上進 HardFault，那次寫入不會發生。</p>
+</div>
+<figure class="fig">
+<svg viewBox="0 0 900 330" role="img" aria-label="沒有護欄時溢位寫進隔壁的記憶體，有護欄時第一次寫進最底部 128 bytes 就觸發 HardFault">
+<defs><marker id="d2" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="#ff8a80"/></marker></defs>
+<text class="s-lbl" x="210" y="26" text-anchor="middle">只靠核心的檢查</text><text class="s-lbl" x="650" y="26" text-anchor="middle">加上 MPU 護欄</text>
+<text class="s-sm" x="20" y="52">高位址</text><text class="s-sm" x="20" y="312">低位址</text>
+<rect x="100" y="40" width="220" height="60" class="s-box s-app"/><text class="s-lbl" x="210" y="75" text-anchor="middle">已經用掉的</text>
+<rect x="100" y="100" width="220" height="110" class="s-box"/><text class="s-lbl" x="210" y="150" text-anchor="middle">還沒用的</text>
+<rect x="100" y="210" width="220" height="24" class="s-box s-ker"/><text class="s-sm" x="210" y="226" text-anchor="middle">最末端 16 bytes：換 task 時才看</text>
+<rect x="100" y="234" width="220" height="76" class="s-box" style="stroke:var(--bad)"/><text class="s-lbl" x="210" y="268" text-anchor="middle">隔壁：別的 task，或核心的變數</text><text class="s-sm" x="210" y="290" text-anchor="middle">溢位已經寫進來了</text>
+<path d="M350,56 V286 H326" stroke="#ff8a80" stroke-width="2" fill="none" marker-end="url(#d2)"/><text class="s-sm" x="360" y="178">一路往下</text>
+<rect x="540" y="40" width="220" height="60" class="s-box s-app"/><text class="s-lbl" x="650" y="75" text-anchor="middle">已經用掉的</text>
+<rect x="540" y="100" width="220" height="70" class="s-box"/><text class="s-lbl" x="650" y="140" text-anchor="middle">還沒用的</text>
+<rect x="540" y="170" width="220" height="64" class="s-box s-hw"/><text class="s-lbl" x="650" y="198" text-anchor="middle">護欄 128 bytes：唯讀</text><text class="s-sm" x="650" y="218" text-anchor="middle">硬體盯著每一次寫入</text>
+<rect x="540" y="234" width="220" height="76" class="s-box"/><text class="s-lbl" x="650" y="276" text-anchor="middle">隔壁：完全沒事</text>
+<path d="M790,56 V180 H766" stroke="#ff8a80" stroke-width="2" fill="none" marker-end="url(#d2)"/><text class="s-lbl" x="800" y="176" style="fill:var(--bad)">當場停下</text>
+</svg>
+<figcaption>圖 6.2　左邊要等到換 task 才檢查，而且只看 16 bytes。右邊是每一次寫入都檢查，越界的那一次根本寫不進去。</figcaption>
+</figure>
+<h3>每次換 task，護欄就跟著搬家</h3>
+<figure class="code" data-rev="WORK"><p class="cap"><b>board/common/stack_guard.c:37–46</b> 一次寫入就搬好</p><pre><span class="ln" data-n="37"><i class="kw">void</i> stack_guard_set(<i class="kw">const</i> <i class="kw">void</i> *stack_base)</span><span class="ln" data-n="38">{</span><span class="ln" data-n="39">    <i class="kw">if</i> (!STACK_GUARD) {</span><span class="ln" data-n="40">        <i class="kw">return</i>;</span><span class="ln" data-n="41">    }</span><span class="ln" data-n="42">    s_guard = guard_start(stack_base);</span><span class="ln" data-n="43">    <i class="cmt">/* VALID 加上區域編號，一次寫入就同時選好區域、改好位址，換 task 時只多幾條指令。</i></span><span class="ln" data-n="44"><i class="cmt">     * 這裡在 PendSV 中斷裡執行，離開中斷時 CPU 會自己同步，不必再下 __ISB() */</i></span><span class="ln hl" data-n="45">    MPU-&gt;RBAR = s_guard | MPU_RBAR_VALID_Msk | GUARD_REGION;</span><span class="ln" data-n="46">}</span></pre></figure>
+<p>核心留了一些空的巨集，讓人在特定時機插入自己的程式。我們用其中兩個，所以不必改核心：</p>
+<figure class="code" data-rev="WORK"><p class="cap"><b>config/FreeRTOSConfig.h:70–75</b> 掛上護欄，並保留核心原本的檢查</p><pre><span class="ln" data-n="70"><i class="cmt">/* stack 護欄：每次換 task，把新 task 的 stack 最低處設成唯讀。</i></span><span class="ln" data-n="71"><i class="cmt"> * 這兩個是核心留給人掛東西的巨集：一個在啟動第一個 task 之前，一個在每次選好新 task 之後 */</i></span><span class="ln hl" data-n="72"><i class="pre">#define</i> traceSTARTING_SCHEDULER(idle_handles) stack_guard_init()</span><span class="ln hl" data-n="73"><i class="pre">#define</i> traceTASK_SWITCHED_IN() stack_guard_set(pxCurrentTCB-&gt;pxStack)</span><span class="ln" data-n="74"><i class="cmt">/* 第二道網。2：切換 task 時，除了檢查 stack 指標，也檢查 stack 最末端的 16 bytes 有沒有被改過 */</i></span><span class="ln" data-n="75"><i class="pre">#define</i> configCHECK_FOR_STACK_OVERFLOW <i class="num">2</i></span></pre></figure>
+<table>
+<thead><tr><th>你可能會問</th><th>回答</th></tr></thead>
+<tbody>
+<tr><td>為什麼是唯讀，不是完全不准碰？</td><td>核心量 stack 餘裕時，會從最低處一格一格讀上來。完全不准碰的話，它自己會撞上護欄</td></tr>
+<tr><td>一個函式的區域變數很大，會不會整個跨過護欄？</td><td>會。所以編譯選項規定每個函式的區域變數最多 128 bytes，和護欄一樣大，超過就編不過。大的陣列改用 <code>static</code></td></tr>
+<tr><td>代價是什麼？</td><td>每個 task 少 128～255 bytes 可以用（護欄本身，加上對齊），換 task 時多寫一個暫存器</td></tr>
+<tr><td>核心的檢查還有用嗎？</td><td>留著當第二道網。上面的 <code>stack_hook</code> 就是只靠它抓到的</td></tr>
+</tbody>
+</table>
+
+<h2 id="s4">6.4　從一串數字找到出事的那一行</h2>
+<h3>先跑一次：自己編一個會闖禍的韌體</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset qemu -B build/lab -DEXTRA_DEFINES='FAULT_TRIGGER=FAULT_CPU' &gt;/dev/null
+cmake --build build/lab --target rtos &gt;/dev/null
+SIM_FIRMWARE=build/lab/rtos.bin SIM_UNTIL_MS=2000 \
+    scripts/sim_test.sh build/lab/sim --expect-fault CPU:culprit | tail -1
+tail -3 build/lab/sim/uart.log
+PC=$(grep -o 'REGS,[0-9a-f]*' build/lab/sim/uart.log | cut -d, -f2)
+.tools/arm-none-eabi-gcc/bin/arm-none-eabi-addr2line -f -s -e build/lab/rtos.elf 0x$PC</pre></div>
+<div class="out"><p>實際輸出</p><pre>結果：通過
+$13,1000,FAULT,CPU,culprit*6A <b class="mk">①</b>
+$14,1000,REGS,0800070e,08002399*54 <b class="mk">②</b>
+$15,1000,FSR,00008200,40000000,30000000*63 <b class="mk">③</b>
+culprit_task <b class="mk">④</b>
+fault_trigger.c:66 <b class="mk">⑤</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 種類是 <code>CPU</code>，闖禍的是 <code>culprit</code>。</li>
+<li><b class="mk">②</b> 第一個數字是 <strong>PC</strong>：出事那一條指令的位址。第二個是 <strong>LR</strong>：這個函式做完要回去哪裡。</li>
+<li><b class="mk">③</b> 原因與碰到的位址，拆解在下面。最後一個 <code>30000000</code> 就是程式裡寫的那個不存在的位址。</li>
+<li><b class="mk">④</b> <code>addr2line</code> 把 PC 換成函式名稱。</li>
+<li><b class="mk">⑤</b> 連行號都有。前提是 <code>.elf</code> 和執行的韌體是同一次編出來的。</li>
+</ol>
+<p>PC 是怎麼來的？進中斷時，CPU 會自動把 8 個暫存器存到當時的 stack 上，PC 也在裡面。我們只要找到那個 stack，去第 7 格拿：</p>
+<figure class="fig">
+<svg viewBox="0 0 900 170" role="img" aria-label="CPU 進 HardFault 前自動存在 stack 上的八個暫存器，第七個是 PC">
+<text class="s-lbl" x="20" y="28">CPU 進 HardFault 前，自動存在 culprit 的 stack 上</text>
+<g text-anchor="middle">
+<rect x="20" y="44" width="104" height="46" class="s-box"/><text class="s-key" x="72" y="72">r0</text><rect x="128" y="44" width="104" height="46" class="s-box"/><text class="s-key" x="180" y="72">r1</text><rect x="236" y="44" width="104" height="46" class="s-box"/><text class="s-key" x="288" y="72">r2</text><rect x="344" y="44" width="104" height="46" class="s-box"/><text class="s-key" x="396" y="72">r3</text><rect x="452" y="44" width="104" height="46" class="s-box"/><text class="s-key" x="504" y="72">r12</text>
+<rect x="560" y="44" width="104" height="46" class="s-box s-hw"/><text class="s-key" x="612" y="72">LR</text><rect x="668" y="44" width="104" height="46" class="s-box s-hw"/><text class="s-key" x="720" y="72">PC</text><rect x="776" y="44" width="104" height="46" class="s-box s-hw"/><text class="s-key" x="828" y="72">xPSR</text>
+<text class="s-sm" x="612" y="112">從哪裡呼叫來的</text><text class="s-sm" x="720" y="112">出事的指令</text><text class="s-sm" x="828" y="112">當時在不在中斷裡</text>
+</g>
+<text class="s-sm" x="20" y="150">stack 溢位時，正好沒有地方放這 8 格。所以 6.1 節的 STACK 只知道是誰，REGS 全部是 0。</text>
+</svg>
+<figcaption>圖 6.3　這就是為什麼 <code>CPU</code> 類的故障查得到行號，<code>STACK</code> 類的查不到。</figcaption>
+</figure>
+<h3>CFSR：CPU 自己填的事故報告</h3>
+<p><strong>CFSR</strong> 是 CPU 的一個暫存器，每個位元代表一種原因。把十六進位拆開，看哪幾個位元是 1：</p>
+<table>
+<thead><tr><th>這一章看到的值</th><th>是 1 的位元</th><th>意思</th></tr></thead>
+<tbody>
+<tr><td rowspan="2"><code>00008200</code>（<code>CPU</code>）</td><td>第 9 位</td><td>存取的位址沒有東西回應，而且知道是哪一條指令</td></tr>
+<tr><td>第 15 位</td><td>碰到的位址有記下來，可以相信</td></tr>
+<tr><td rowspan="3"><code>00000092</code>（<code>STACK</code>）</td><td>第 1 位</td><td>違反 MPU 的規定</td></tr>
+<tr><td>第 4 位</td><td>要存那 8 個暫存器的時候，也違反了</td></tr>
+<tr><td>第 7 位</td><td>碰到的位址有記下來</td></tr>
+</tbody>
+</table>
+<p>第二個欄位 HFSR 都是 <code>40000000</code>，意思是「原本是比較輕的錯誤，因為沒有另外開對應的中斷，所以升級成 HardFault」。我們刻意不開，讓四種錯誤走同一個入口。</p>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/fault.c:107–132</b> 分辨是溢位，還是別的錯</p><pre><span class="ln" data-n="107">    <i class="type">uint32_t</i> cfsr = SCB-&gt;CFSR; <i class="cmt">/* 原因，每個位元代表一種 */</i></span><span class="ln" data-n="108">    <i class="type">uint32_t</i> hfsr = SCB-&gt;HFSR;</span><span class="ln" data-n="109">    <i class="type">uint32_t</i> address = <i class="num">0</i>; <i class="cmt">/* 碰了哪個位址，不一定知道 */</i></span><span class="ln" data-n="110">    <i class="kw">bool</i> guard = false;   <i class="cmt">/* 是不是撞到護欄 */</i></span><span class="ln" data-n="111">    <i class="kw">bool</i> uses_psp = (exc_return &amp; <i class="num">4u</i>) != <i class="num">0u</i>; <i class="cmt">/* 第 2 位元：出事時用的是哪一個 stack */</i></span><span class="ln" data-n="112">    <i class="cmt">/* 連存這 8 個暫存器都失敗，代表 stack 已經沒有空間，regs 的內容不能相信 */</i></span><span class="ln hl" data-n="113">    <i class="kw">bool</i> saved = (cfsr &amp; (SCB_CFSR_MSTKERR_Msk | SCB_CFSR_STKERR_Msk)) == <i class="num">0u</i>;</span><span class="ln" data-n="114">    <i class="cmt">/* EXC_RETURN 的第 3 位元：1 代表出事時在 task 裡，0 代表在中斷裡 */</i></span><span class="ln" data-n="115">    <i class="type">uint32_t</i> exception = (exc_return &amp; <i class="num">8u</i>) != <i class="num">0u</i> || !saved ? <i class="num">0u</i> : regs-&gt;xpsr &amp; <i class="num">0x1FFu</i>;</span><span class="ln" data-n="116"></span><span class="ln" data-n="117">    <i class="kw">if</i> ((cfsr &amp; SCB_CFSR_MMARVALID_Msk) != <i class="num">0u</i>) {</span><span class="ln" data-n="118">        address = SCB-&gt;MMFAR;</span><span class="ln" data-n="119">        guard = stack_guard_hit(address);</span><span class="ln" data-n="120">    } <i class="kw">else</i> <i class="kw">if</i> ((cfsr &amp; SCB_CFSR_BFARVALID_Msk) != <i class="num">0u</i>) {</span><span class="ln" data-n="121">        address = SCB-&gt;BFAR;</span><span class="ln" data-n="122">    }</span><span class="ln" data-n="123">    <i class="kw">if</i> (guard) {</span><span class="ln" data-n="124">        begin(<i class="str">"STACK"</i>, owner(true)); <i class="cmt">/* 護欄永遠屬於目前的 task，就算是核心在中斷裡撞到的 */</i></span><span class="ln hl" data-n="125">    } <i class="kw">else</i> <i class="kw">if</i> (!saved) {</span><span class="ln" data-n="126">        begin(<i class="str">"STACK"</i>, owner(uses_psp));</span><span class="ln" data-n="127">    } <i class="kw">else</i> {</span><span class="ln" data-n="128">        begin(<i class="str">"CPU"</i>, who(exception, uses_psp));</span><span class="ln" data-n="129">    }</span><span class="ln" data-n="130">    event_regs(saved ? regs-&gt;pc : <i class="num">0u</i>, saved ? regs-&gt;lr : <i class="num">0u</i>, cfsr, hfsr, address);</span><span class="ln" data-n="131">    halt();</span><span class="ln" data-n="132">}</span></pre></figure>
+
+<h2 id="s5">6.5　出事之前就看得到：狀態回報</h2>
+<h3>先跑一次：60 秒的紀錄，每 5 秒回報一次</h3>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>cmake --preset blackpill &gt;/dev/null &amp;&amp; cmake --build --preset blackpill &gt;/dev/null
+scripts/rtos_test.sh | sed -n '/^狀態回報/,/^結果/p'</pre></div>
+<div class="out"><p>實際輸出</p><pre>狀態回報 12 次，heap 最少剩過 7456 bytes。各 task 的 stack 最小餘裕與 CPU 使用率： <b class="mk">①</b>
+  IDLE     剩  268 bytes，CPU 84.4～85.0% <b class="mk">②</b>
+  work     剩  680 bytes，CPU 15.0～15.6% <b class="mk">③</b>
+  status   剩  624 bytes，CPU 0.0～0.0%
+  led0     剩  648 bytes，CPU 0.0～0.0%
+  beat     剩  680 bytes，CPU 0.0～0.0%
+  led1     剩  632 bytes，CPU 0.0～0.0%
+  button   剩  596 bytes，CPU 0.0～0.0%
+  Tmr Svc  剩  656 bytes，CPU 0.0～0.0%
+結果：通過</pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> heap 開機後就沒有再變少，因為所有 task 與 queue 都在開機時建立。</li>
+<li><b class="mk">②</b> <strong>IDLE</strong> 是核心自己的 task，沒有別人要跑時才輪到它。所以它的使用率就是「CPU 有多閒」。</li>
+<li><b class="mk">③</b> 阻塞工作每 330 ms 有 50 ms 在忙，算出來是 15.15%，量到的 15.0～15.6% 對得上。</li>
+</ol>
+<p>送到電腦的原始資料長這樣，百分比是電腦端算的：</p>
+<div class="out"><p>實際輸出</p><pre>$72,5000,STAT,5000222,8,7456,7456*1D <b class="mk">①</b>
+$73,5000,TASK,status,688,4*36
+$74,5000,TASK,work,680,750014*1F <b class="mk">②</b></pre></div>
+<ol class="notes">
+<li><b class="mk">①</b> 這段時間過了 5,000,222 µs，有 8 個 task，heap 現在剩 7,456 bytes，最少的時候也是 7,456。</li>
+<li><b class="mk">②</b> <code>work</code> 的 stack 最少剩過 680 bytes，這 5 秒用了 750,014 µs 的 CPU，也就是 15%。</li>
+</ol>
+<table>
+<thead><tr><th>數字</th><th>核心怎麼知道的</th><th>要注意</th></tr></thead>
+<tbody>
+<tr><td>stack 餘裕</td><td>建立 task 時把整塊 stack 填滿同一個值。之後從最低處數，還有幾格沒被改過</td><td>這是「到目前為止的最低紀錄」，沒走過的路徑不算在內</td></tr>
+<tr><td>CPU 使用率</td><td>每次換 task 時看一次計時器 TIM5（每 1 µs 加 1），把差距記在剛才那個 task 頭上</td><td>中斷花的時間，會算在被打斷的 task 身上。TIM5 每 71.6 分鐘歸零一次，核心會因此漏算，所以 <code>board_us()</code> 把它接成 64 位元</td></tr>
+<tr><td>heap 最少剩過</td><td>每次分配時順手記錄</td><td>只看總量，看不出是不是切得很碎</td></tr>
+</tbody>
+</table>
+<figure class="code" data-rev="WORK"><p class="cap"><b>app/status.c:37–45</b> 每個 task 送一行</p><pre><span class="ln" data-n="37">            <i class="cmt">/* 核心數的是「從最低處起，還有幾格是當初填的值」，護欄那一段永遠不會被寫，要扣掉 */</i></span><span class="ln" data-n="38">            <i class="type">uint32_t</i> untouched = t-&gt;usStackHighWaterMark * <i class="kw">sizeof</i>(<i class="type">StackType_t</i>);</span><span class="ln" data-n="39">            <i class="type">uint32_t</i> cost = stack_guard_cost(t-&gt;pxStackBase);</span><span class="ln" data-n="40">            <i class="type">uint32_t</i> used = (<i class="type">uint32_t</i>)t-&gt;ulRunTimeCounter;</span><span class="ln" data-n="41"></span><span class="ln" data-n="42">            configASSERT(t-&gt;xTaskNumber &lt;= MAX_TASKS);</span><span class="ln hl" data-n="43">            event_task(t-&gt;pcTaskName, untouched &gt; cost ? untouched - cost : <i class="num">0u</i>,</span><span class="ln" data-n="44">                       used - before[t-&gt;xTaskNumber]);</span><span class="ln" data-n="45">            before[t-&gt;xTaskNumber] = used;</span></pre></figure>
+
+<h2 id="s6">6.6　怎麼重現這一章</h2>
+<p>這一章停在第 6 步完成時的程式。要看到一樣的輸出，先切到那個版本：</p>
+<div class="cmd"><p>在 repo 根目錄執行</p><pre>git checkout step-6
+scripts/setup.sh
+scripts/test_all.sh</pre></div>
+<p>最後一行是 <code>test_all: 全部通過（只在電腦上，沒有碰到板子）</code> 就對了。看完用 <code>git checkout main</code> 切回來。</p>
+<table>
+<thead><tr><th>你看到的不一樣</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>位址（<code>REGS</code>、<code>FSR</code> 的最後一欄）不同</td><td>程式改過，函式與變數就會搬家。種類與名稱不應該變</td></tr>
+<tr><td><code>addr2line</code> 印出 <code>??</code></td><td><code>.elf</code> 不是同一次編出來的，或 PC 是 0（<code>STACK</code> 類沒有 PC）</td></tr>
+<tr><td>6.5 節最後的原始資料找不到檔案</td><td>要先跑那一節的指令，它會產生紀錄</td></tr>
+</tbody>
+</table>
+
+<h2 id="s7">6.7　常見錯誤</h2>
+<div class="errs">
+<div><h4>有開核心的溢位檢查，就以為安全了</h4><p><strong>原因</strong>：它只在換 task 時看最末端 16 bytes。跳過那裡，或在換 task 之前就先弄壞別人，都看不到。</p><p><strong>做法</strong>：用 MPU 護欄，再限制單一函式的區域變數大小。</p></div>
+<div><h4>故障處理函式裡用 queue 或等鎖</h4><p><strong>後果</strong>：核心可能就是壞掉的那個，於是連最後的訊息也送不出來。</p><p><strong>做法</strong>：關中斷，直接輪詢 UART。</p></div>
+<div><h4>在中斷裡出事，卻怪罪 task</h4><p><strong>原因</strong>：核心的「目前 task」在中斷裡仍然有值，但那只是剛好被打斷的人。</p><p><strong>做法</strong>：先看 IPSR 暫存器。不是 0 就是在中斷裡，數字減 16 是中斷編號。</p></div>
+<div><h4>把大陣列放在 task 的 stack 上</h4><p><strong>後果</strong>：平常沒事，走到那個函式才溢位。</p><p><strong>做法</strong>：改成 <code>static</code>。這個 repo 超過 128 bytes 就編不過。</p></div>
+<div><h4>看到 stack 餘裕很多，就把 stack 縮小</h4><p><strong>原因</strong>：那是走過的路徑中的最低紀錄。QEMU 裡沒發生的事，板子上可能會發生。</p><p><strong>做法</strong>：留餘裕，等第 9 步在板子上量過再說。</p></div>
+<div><h4>故障處理本身沒有測過</h4><p><strong>後果</strong>：真的出事時才發現它送不出訊息。我們自審時就抓到一個：stack 快用完的 task 一 assert，整份報告都不見。</p><p><strong>做法</strong>：故意在最糟的狀況下觸發，例如 6.1 節的 <code>low_stack</code>。</p></div>
+<div><h4>只有「會通過」的測試</h4><p><strong>原因</strong>：拿掉護欄也通過的話，代表測試根本沒在測護欄。</p><p><strong>做法</strong>：像 6.1 節那樣，每道防線都留一個拿掉它的對照組。</p></div>
+</div>
+
+<h2 id="s8">6.8　小結與自我測驗</h2>
+<p>現在韌體出事時會說出種類、是誰、在哪裡；沒出事時也看得到還剩多少餘裕。後面的步驟再出錯，就有線索可以追。</p>
+<p>目前的限制：每個 task 送訊息時要自己等 UART 送完，而且彼此會搶。下一步（Step 7）會看到「搶同一個東西」最有名的問題：急的 task 反而被不急的拖住。</p>
+<details><summary>stack 溢位時，為什麼 HardFault 的處理函式自己不會也溢位？</summary><p>Cortex-M4 有兩個 stack 指標：task 用 PSP，中斷用 MSP。處理函式在 MSP 上執行，那是另一塊記憶體，和 culprit 的 stack 無關。</p></details>
+<details><summary>護欄只有一道，為什麼可以保護每個 task？</summary><p>同一時間只有一個 task 在跑，只有它會把自己的 stack 用過頭。所以換 task 時把護欄搬到新 task 的 stack 底部就夠了。</p></details>
+<details><summary>一個 task 寫壞了別的 task 的變數，護欄抓得到嗎？</summary><p>多半抓不到。護欄只守著目前 task 的 stack 最底部那一小段，不是把每個 task 完全隔開。</p></details>
+<details><summary>IDLE 的 CPU 使用率掉到 0%，代表什麼？</summary><p>一直有別的 task 要跑，CPU 完全沒有空檔。優先權最低的 task 可能已經排不到了。</p></details>
+
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step05.html">← 第 5 步</a><span class="off next">下一章還沒寫 →</span></nav>
+</div>
+</body>
+</html>

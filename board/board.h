@@ -17,6 +17,11 @@ uint32_t board_hclk_hz(void);
 
 /* 開機後經過的毫秒數，約 49.7 天繞回 0。 */
 uint32_t board_millis(void);
+/* 微秒計數，用另一個計時器（TIM5），不靠 SysTick。計時器本身約 71.6 分鐘歸零一次，
+ * 這裡會接起來，所以至少每 71 分鐘要呼叫一次。用之前要先呼叫一次 board_us_init()。
+ * 不能同時從兩個地方呼叫。目前只有核心會用：換 task 的時候，和暫停換 task 的期間。 */
+void board_us_init(void);
+uint64_t board_us(void);
 /* 睡到下一次中斷。SysTick 每 1 ms 會叫醒一次。 */
 void board_idle(void);
 

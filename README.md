@@ -12,12 +12,13 @@
 | Step 3：FreeRTOS 核心與心跳 task | 在 QEMU 上通過，同一台雲端機器 |
 | Step 4：兩個 LED、心跳、阻塞工作各自一個 task | 在 QEMU 上通過，同一台雲端機器。阻塞工作不再拖慢 LED |
 | Step 5：按鍵走中斷、queue、task | 在 QEMU 上通過，同一台雲端機器。按 100 次收到 100 次，裸機是 88 次。抖動是假設值，還沒碰過真的按鍵 |
+| Step 6：故障回報與狀態回報 | 在 QEMU 上通過，同一台雲端機器。stack 護欄靠 CPU 的 MPU，還沒在真的晶片上驗過 |
 | 在 Black Pill 上執行 | **還沒有。** `blackpill` 的韌體只編譯過，沒有燒進任何板子 |
 
 每個板子都有兩個韌體，數字都在 [docs/baseline.md](docs/baseline.md)：
 
 - `superloop`：沒有 FreeRTOS 的裸機版本，會漏接按鍵。這是故意留著的對照組。
-- `rtos`：有 FreeRTOS，目前有兩個 LED、心跳、按鍵、阻塞工作五個 task，按鍵由中斷接住。後面的 step 都加在它上面。
+- `rtos`：有 FreeRTOS，目前有兩個 LED、心跳、按鍵、阻塞工作、狀態回報六個 task。按鍵由中斷接住，出事時會自己報出種類與 task。後面的 step 都加在它上面。
 
 教學頁在 [docs/index.html](docs/index.html)。GitHub 只會顯示原始碼，請 clone 之後用瀏覽器打開。
 

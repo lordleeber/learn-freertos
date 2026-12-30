@@ -16,11 +16,18 @@ LINE_MAX = 64  # 含換行
 # 每個事件的參數允許哪些值；None 代表不限制內容，NUMBER 代表十進位數字
 ON_OFF = ("0", "1")
 NUMBER = object()
+HEX32 = object()  # 剛好 8 位小寫十六進位
 ARGS = {
     "BOOT": (None, None, None), "LED": (("0", "1"), ON_OFF), "BTN": (ON_OFF,), "WORK": (ON_OFF,),
     "BEAT": (NUMBER,), "ASSERT": (None, NUMBER), "FPU": (("0", "1"), NUMBER, NUMBER, NUMBER),
     "RACE": (("0", "1"), NUMBER), "RATE": (("0",), NUMBER), "EXTI": (NUMBER, NUMBER, NUMBER, NUMBER, NUMBER),
+    "STAT": (NUMBER, NUMBER, NUMBER, NUMBER), "TASK": (None, NUMBER, NUMBER),
+    "FAULT": (("ASSERT", "STACK", "HEAP", "CPU"), None), "REGS": (HEX32, HEX32), "FSR": (HEX32, HEX32, HEX32),
+    "HEAP": (NUMBER, NUMBER),
 }
+
+# 每一種 FAULT 後面一定要跟著哪些細節
+FAULT_DETAILS = {"ASSERT": ["ASSERT"], "STACK": ["REGS", "FSR"], "CPU": ["REGS", "FSR"], "HEAP": ["HEAP"]}
 
 LINE_RE = re.compile(r"\$(\d+),(\d+),([A-Z]+)((?:,[^$,*]*)*)\*([0-9A-F]{2})", re.ASCII)
 BSRR_RE = re.compile(r"(GPIO[A-Z]): unimplemented device write \(size 4, offset 0x018, value 0x([0-9a-f]{8})\)")
@@ -56,6 +63,9 @@ class Result:
     beat_intervals: list = field(default_factory=list)
     fpu: dict = field(default_factory=dict)
     race: dict = field(default_factory=dict)
+    tasks: dict = field(default_factory=dict)  # 名稱 -> (stack 最小餘裕, CPU 最低 %, CPU 最高 %)
+    status: int = 0  # 完整的狀態回報有幾次
+    heap_min: int = None
     exti: tuple = None  # 最後一次回報的（收下, 略過, 丟掉, 處理, 還在排隊）
     led_writes: list = None  # 模擬器記下的 LED 暫存器寫入 [(編號, 亮不亮)]，不含開機那兩次
     led_expected: dict = field(default_factory=dict)  # 編號 -> 應該切換幾次
@@ -79,6 +89,8 @@ def parse_line(line):
 def _arg_ok(arg, allowed):
     if allowed is None:
         return True
+    if allowed is HEX32:
+        return bool(re.fullmatch(r"[0-9a-f]{8}", arg))
     return bool(re.fullmatch(r"[0-9]+", arg)) if allowed is NUMBER else arg in allowed
 
 
@@ -308,16 +320,71 @@ def _check_race(res, minimum):
             res.errors.append(f"task {who} 只送了 {res.race.get(who, 0)} 筆，至少要 {minimum} 筆")
 
 
-def _check_assert(res, expected):
-    """韌體停在 assert 是錯誤，除非這次就是要它停；停下來之後不能再有事件。"""
-    halts = [i for i, r in enumerate(res.records) if r.evt == "ASSERT"]
-    where = ":".join(res.records[halts[0]].args) if halts else None
-    if where != expected:
+def _check_halt(res, expect_assert, expect_fault):
+    """韌體停機是錯誤，除非這次就是要它停。停機時要先說種類與 task，再給那一種的細節，之後不能再有事件。"""
+    n = next((i for i, r in enumerate(res.records) if r.evt in ("FAULT", "ASSERT")), None)
+    halt = res.records[n:] if n is not None else []
+    fault = ":".join(halt[0].args) if halt and halt[0].evt == "FAULT" else None
+    where = next((":".join(r.args) for r in halt if r.evt == "ASSERT"), None)
+
+    if fault and expect_fault is None and expect_assert is None:
+        res.errors.append(f"韌體停機：{fault}")
+    if expect_fault and fault != expect_fault:
+        res.errors.append(f"應該停機並回報 {expect_fault}，實際是 {fault or '沒有停機'}")
+    if halt and not fault:
+        res.errors.append("停機時沒有先說種類與 task（FAULT）")
+    if where != expect_assert and (expect_assert or not expect_fault):
         res.errors.append(f"韌體停在 assert：{where}" if where else "韌體沒有停在 assert")
-        if expected and where:
-            res.errors.append(f"應該停在 {expected}")
-    if halts and halts[0] != len(res.records) - 1:
-        res.errors.append(f"assert 之後沒有停住，又送了 {res.records[halts[0] + 1]}")
+        if expect_assert and where:
+            res.errors.append(f"應該停在 {expect_assert}")
+    if fault:
+        details = FAULT_DETAILS[halt[0].args[0]]
+        if [r.evt for r in halt[1:len(details) + 1]] != details:
+            res.errors.append(f"{fault} 後面應該有細節 {'、'.join(details)}")
+        last = len(details)
+    else:
+        last = 0
+    if len(halt) > last + 1:
+        res.errors.append(f"停機之後沒有停住，又送了 {halt[last + 1]}")
+
+
+def _check_status(res, minimum):
+    """每次 STAT 後面跟著每個 task 一行。CPU 時間加起來要等於這段時間，stack 不能用完。"""
+    current, reports = None, []
+    for r in res.records:
+        if r.evt == "STAT":
+            if current and len(current[1]) < int(current[0].args[1]):
+                res.errors.append(f"{current[0].ms} ms 的狀態回報少了幾個 task：應有 {current[0].args[1]} 個，"
+                                  f"只有 {len(current[1])} 個")
+            current = (r, [])
+            reports.append(current)
+        elif r.evt == "TASK":
+            if current is None or len(current[1]) >= int(current[0].args[1]):
+                res.errors.append(f"多出一行 TASK：{r}")
+            else:
+                current[1].append(r)
+    # 紀錄可能停在最後一次回報的中間，那一次不算
+    complete = [(s, t) for s, t in reports if len(t) == int(s.args[1])]
+    res.status = len(complete)
+    for i, (stat, tasks) in enumerate(complete):
+        window = int(stat.args[0])
+        # 微秒來自 TIM5，毫秒來自 SysTick，兩個計時器要走得一樣快
+        elapsed = stat.ms - (complete[i - 1][0].ms if i else 0)
+        if abs(window / 1000 - elapsed) > max(elapsed, 1) * 0.01:
+            res.errors.append(f"{stat.ms} ms 的狀態回報說這段是 {window} 微秒，時間戳記卻過了 {elapsed} ms")
+        total = sum(int(t.args[2]) for t in tasks)
+        res.heap_min = int(stat.args[3])
+        if not window or abs(total / window - 1) > 0.01:
+            res.errors.append(f"{stat.ms} ms 時 CPU 使用率加起來是 {100 * total / max(window, 1):.1f}%，應為 100 ±1%")
+        for t in tasks:
+            name, left, us = t.args[0], int(t.args[1]), int(t.args[2])
+            pct = round(100 * us / max(window, 1), 1)
+            old = res.tasks.get(name, (left, pct, pct))
+            res.tasks[name] = (min(left, old[0]), min(pct, old[1]), max(pct, old[2]))
+            if left == 0:
+                res.errors.append(f"{stat.ms} ms 時 task {name} 的 stack 已經用完")
+    if minimum is not None and res.status < minimum:
+        res.errors.append(f"完整的狀態回報只有 {res.status} 次，至少要 {minimum} 次")
 
 
 def _check_beats(res, period):
@@ -352,14 +419,15 @@ def _check_fpu(res, minimum):
 
 def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=None, expect_assert=None, min_fpu=None,
           led_ms=None, late_in_work=False, count_ms=None, min_race=None,
-          edges=None, expect_drops=False):
+          edges=None, expect_drops=False, expect_fault=None, min_status=None):
     res = Result()
     _check_stream(lines, res)
     if not res.records:
         return res
     _check_alternates(res)
     _led_intervals(res)
-    _check_assert(res, expect_assert)
+    _check_halt(res, expect_assert, expect_fault)
+    _check_status(res, min_status)
     _check_fpu(res, min_fpu)
     _check_race(res, min_race)
     if beat_ms is not None:
@@ -393,6 +461,10 @@ def summary(res):
         out.append(f"搶送事件 task {who}：{n} 筆")
     if res.pressed:
         out.append(f"按鍵 {res.pressed} 次，收到 {res.received} 次，漏接 {len(res.missed)} 次 {res.missed or ''}".rstrip())
+    if res.status:
+        out.append(f"狀態回報 {res.status} 次，heap 最少剩過 {res.heap_min} bytes。各 task 的 stack 最小餘裕與 CPU 使用率：")
+        for name, (left, lo, hi) in sorted(res.tasks.items(), key=lambda kv: -kv[1][2]):
+            out.append(f"  {name:<8} 剩 {left:>4} bytes，CPU {lo:.1f}～{hi:.1f}%")
     if res.exti:
         out.append("EXTI：收下 {} 個邊緣，略過 {} 個，queue 滿丟掉 {} 個，處理 {} 個".format(*res.exti)
                    + (f"，還在排隊 {res.exti[4]} 個" if res.exti[4] else ""))
@@ -416,13 +488,15 @@ def main():
     ap.add_argument("--min-race", type=int, metavar="N", help="搶著送事件的兩個 task 各要送至少 N 筆")
     ap.add_argument("--edges", type=Path, help="presses.py 產生的邊緣 JSON，拿來核對 ISR 的計數")
     ap.add_argument("--expect-drops", action="store_true", help="queue 必須滿過（對照組用）")
+    ap.add_argument("--expect-fault", metavar="種類:task", help="韌體必須停機，並回報這個種類與 task（負向測試用）")
+    ap.add_argument("--min-status", type=int, metavar="N", help="至少要有 N 次完整的狀態回報")
     a = ap.parse_args()
     lines = a.log.read_text("ascii", "replace").splitlines()
     presses = [tuple(p) for p in json.loads(a.presses.read_text())] if a.presses else None
     gpio = a.gpio_log.read_text("utf-8", "replace").splitlines() if a.gpio_log else None
     res = check(lines, presses, gpio, a.allow_missed_in_work, a.beat_ms, a.expect_assert, a.min_fpu,
                 a.led_ms, a.late_in_work, a.count_ms, a.min_race,
-                json.loads(a.edges.read_text()) if a.edges else None, a.expect_drops)
+                json.loads(a.edges.read_text()) if a.edges else None, a.expect_drops, a.expect_fault, a.min_status)
     print("\n".join(summary(res)))
     for e in res.errors:
         print(f"不通過：{e}")

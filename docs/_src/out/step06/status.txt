@@ -1,0 +1,10 @@
+狀態回報 12 次，heap 最少剩過 7456 bytes。各 task 的 stack 最小餘裕與 CPU 使用率：
+  IDLE     剩  268 bytes，CPU 84.4～85.0%
+  work     剩  680 bytes，CPU 15.0～15.6%
+  status   剩  624 bytes，CPU 0.0～0.0%
+  led0     剩  648 bytes，CPU 0.0～0.0%
+  beat     剩  680 bytes，CPU 0.0～0.0%
+  led1     剩  632 bytes，CPU 0.0～0.0%
+  button   剩  596 bytes，CPU 0.0～0.0%
+  Tmr Svc  剩  656 bytes，CPU 0.0～0.0%
+結果：通過

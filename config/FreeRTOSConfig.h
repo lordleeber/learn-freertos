@@ -8,8 +8,9 @@
 
 #include "app_tasks.h"
 #include "board.h"
-#include "rtos_assert.h"
+#include "fault.h"
 #include "stack_bytes.h"
+#include "stack_guard.h"
 
 /* ---- 時間 ---- */
 
@@ -63,16 +64,30 @@
 #define configASSERT(x)                                   \
     do {                                                  \
         if (!(x)) {                                       \
-            rtos_assert_failed(__FILE_NAME__, __LINE__);  \
+            fault_assert(__FILE_NAME__, __LINE__);        \
         }                                                 \
     } while (0)
-/* 2：切換 task 時，除了檢查 stack 指標，也檢查 stack 最末端的 16 bytes 有沒有被改過 */
+/* stack 護欄：每次換 task，把新 task 的 stack 最低處設成唯讀。
+ * 這兩個是核心留給人掛東西的巨集：一個在啟動第一個 task 之前，一個在每次選好新 task 之後 */
+#define traceSTARTING_SCHEDULER(idle_handles) stack_guard_init()
+#define traceTASK_SWITCHED_IN() stack_guard_set(pxCurrentTCB->pxStack)
+/* 第二道網。2：切換 task 時，除了檢查 stack 指標，也檢查 stack 最末端的 16 bytes 有沒有被改過 */
 #define configCHECK_FOR_STACK_OVERFLOW 2
-#define configUSE_MALLOC_FAILED_HOOK 0 /* Step 6 才加；目前靠檢查 xTaskCreate() 的回傳值 */
+#define configUSE_MALLOC_FAILED_HOOK 1
+
+/* ---- 量測 ---- */
+
+#define configUSE_TRACE_FACILITY 1 /* 有這個才能用 uxTaskGetSystemState() 一次讀出所有 task 的狀態 */
+/* 核心每次換 task 時讀一次微秒計數，累加到剛剛離開的 task 身上 */
+#define configGENERATE_RUN_TIME_STATS 1
+/* 核心只在「新的計數比舊的大」時才累加，所以計數不能歸零。32 位元的微秒 71.6 分鐘就歸零一次 */
+#define configRUN_TIME_COUNTER_TYPE uint64_t
+#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS() board_us_init()
+#define portGET_RUN_TIME_COUNTER_VALUE() board_us()
 
 /* ---- hook ---- */
 
-#define configUSE_IDLE_HOOK 1 /* 沒事做時執行 WFI，見 app/rtos_hooks.c */
+#define configUSE_IDLE_HOOK 1 /* 沒事做時執行 WFI，見 app/idle_hook.c */
 #define configUSE_TICK_HOOK 0
 
 /* ---- 目前用不到的功能 ---- */

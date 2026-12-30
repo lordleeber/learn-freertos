@@ -40,4 +40,33 @@
 #define BUTTON_QUEUE_LEN 8
 #endif
 
+/* 故意讓名叫 culprit 的 task 在第 1 秒出事，見 app/fault_trigger.c。正式版一律是 FAULT_NONE */
+#define FAULT_NONE       0
+#define FAULT_STACK_FILL 1 /* stack 溢位，一路寫滿 */
+#define FAULT_STACK_SKIP 2 /* stack 溢位，但大部分沒有寫到 */
+#define FAULT_HEAP       3 /* 要一塊給不起的記憶體 */
+#define FAULT_CPU        4 /* 讀一個不存在的位址 */
+#define FAULT_ASSERT     5
+#define FAULT_ISR        6 /* 觸發按鍵中斷。要搭配 BUTTON_IRQ_PRIO=4 才會在中斷裡 assert */
+#define FAULT_LOW_STACK  7 /* stack 只剩幾十 bytes 時 assert 不成立 */
+#define FAULT_CPU_MAIN   8 /* 排程器還沒啟動，main() 就執行到不存在的指令 */
+#ifndef FAULT_TRIGGER
+#define FAULT_TRIGGER FAULT_NONE
+#endif
+
+/* 1：culprit 第一個建立，stack 旁邊就是核心的變數。0：最後才建立，旁邊是別的 task */
+#ifndef FAULT_TASK_FIRST
+#define FAULT_TASK_FIRST 1
+#endif
+
+/* 0：不設 stack 護欄，只剩核心自己的檢查 */
+#ifndef STACK_GUARD
+#define STACK_GUARD 1
+#endif
+
+/* 微秒計數從多少開始。填接近 2^32 的值，不用等 71 分鐘就能看到它歸零 */
+#ifndef US_COUNTER_START
+#define US_COUNTER_START 0u
+#endif
+
 #endif

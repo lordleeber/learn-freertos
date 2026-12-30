@@ -57,6 +57,13 @@ class Capture(unittest.TestCase):
             self.assertEqual(p.wait(5), 0)
         self.assertTrue(self.out.read_bytes().endswith(b"ASSERT,port.c,343*00\n"))
 
+    def test_any_fault_ends_the_capture_and_its_details_are_kept(self):
+        p = self.start(60000)
+        with open(self.fifo, "wb", buffering=0) as w:
+            w.write(b"$0,0,FAULT,STACK,work*00\n$1,0,REGS,08000000,08000000*00\n")
+            self.assertEqual(p.wait(5), 0)
+        self.assertIn(b"REGS", self.out.read_bytes())
+
     def test_lines_after_an_assert_are_kept_so_they_can_be_judged(self):
         p = self.start(60000)
         with open(self.fifo, "wb", buffering=0) as w:

@@ -114,7 +114,7 @@ details p { margin: .6rem 0 0; }
 </head>
 <body>
 <div class="page">
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step04.html">← 第 4 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step04.html">← 第 4 步</a><a class="next" href="step06.html">第 6 步 →</a></nav>
 
 <span class="badge">Step 5</span>
 <h1>讓按鍵自己來敲門</h1>
@@ -422,7 +422,7 @@ scripts/test_all.sh</pre></div>
 <details><summary>按鍵按住 3 秒，會收到幾次 BTN？</summary><p>兩次：一次按下、一次放開。按住期間取樣一直是「按著」，和認定的狀態相同，計數停在 0。</p></details>
 <details><summary>把 queue 加大到 100 格，是不是就不會丟了？</summary><p>只是晚一點才滿。如果處理的速度長期跟不上，多大都會滿。queue 能吸收的是「一陣一陣」的事件，不是「一直太多」的事件。</p></details>
 
-<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step04.html">← 第 4 步</a><span class="off next">下一章還沒寫 →</span></nav>
+<nav class="chap"><a href="index.html">↑ 目錄</a><a href="step04.html">← 第 4 步</a><a class="next" href="step06.html">第 6 步 →</a></nav>
 </div>
 <script>
 /* 規則和 app/debounce.c 的 debounce_sample() 相同 */
