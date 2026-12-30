@@ -19,7 +19,7 @@ NUMBER = object()
 ARGS = {
     "BOOT": (None, None, None), "LED": (("0", "1"), ON_OFF), "BTN": (ON_OFF,), "WORK": (ON_OFF,),
     "BEAT": (NUMBER,), "ASSERT": (None, NUMBER), "FPU": (("0", "1"), NUMBER, NUMBER, NUMBER),
-    "RACE": (("0", "1"), NUMBER),
+    "RACE": (("0", "1"), NUMBER), "RATE": (("0",), NUMBER), "EXTI": (NUMBER, NUMBER, NUMBER, NUMBER, NUMBER),
 }
 
 LINE_RE = re.compile(r"\$(\d+),(\d+),([A-Z]+)((?:,[^$,*]*)*)\*([0-9A-F]{2})", re.ASCII)
@@ -56,6 +56,7 @@ class Result:
     beat_intervals: list = field(default_factory=list)
     fpu: dict = field(default_factory=dict)
     race: dict = field(default_factory=dict)
+    exti: tuple = None  # 最後一次回報的（收下, 略過, 丟掉, 處理, 還在排隊）
     led_writes: list = None  # 模擬器記下的 LED 暫存器寫入 [(編號, 亮不亮)]，不含開機那兩次
     led_expected: dict = field(default_factory=dict)  # 編號 -> 應該切換幾次
     led_counts: dict = field(default_factory=dict)  # 編號 -> (紀錄裡的切換次數, 暫存器寫入次數, 最多晚幾 ms)
@@ -206,7 +207,8 @@ def _check_gpio(res, gpio):
 
 
 def _check_led_schedule(res, half_ms, late_in_work, count_ms):
-    """每個 LED 的第 n 次切換應該在 n × 半週期 ±1 ms。用開機起算的絕對時間比，每圈只差一點的漂移才藏不住。
+    """每個 LED 的切換時刻要準到 ±1 ms。該在什麼時候，從開機起一路加半週期算出來，不看實際的上一次，
+    每圈只差一點的漂移才藏不住。沒有換過頻率時，第 n 次就是 n × 半週期。
 
     只看「應該在 count_ms 以前（含）切換」的那幾次，不同韌體的紀錄才能比次數。
     沒給就看到紀錄結束的前 2 ms，因為最後一刻的切換可能來不及收到。
@@ -219,26 +221,78 @@ def _check_led_schedule(res, half_ms, late_in_work, count_ms):
         return abs(t - due) <= 1 or (
             late_in_work and any(s <= due <= e and e <= t <= e + 1 for s, e in windows))
 
-    for led, half in enumerate(half_ms):
-        res.led_expected[led] = expected = end // half
-        # (第幾次, 應該的時刻, 實際的時刻)。早於 end 就出現的，不管輪不輪得到它都要看，才抓得到太多次
-        toggles = [(n, n * half, r.ms) for n, r in
-                   enumerate((r for r in res.records if r.evt == "LED" and r.args[0] == str(led)), 1)
-                   if n <= expected or r.ms < end]
+    for led, first_half in enumerate(half_ms):
+        half = due = first_half
+        toggles = []  # (第幾次, 應該的時刻, 實際的時刻)
+        for r in res.records:
+            if r.evt == "RATE" and r.args[0] == str(led):
+                half = int(r.args[1])
+            elif r.evt == "LED" and r.args[0] == str(led):
+                # 早於 end 就出現的，不管輪不輪得到它都要看，才抓得到太多次
+                if due <= end or r.ms < end:
+                    toggles.append((len(toggles) + 1, due, r.ms))
+                # LED 切換完馬上決定要等多久，所以之後才來的 RATE 要到再下一次才生效
+                due += half
+        expected = len([t for t in toggles if t[1] <= end])
+        while due <= end:  # 紀錄裡沒有、但時間已經到了的
+            expected += 1
+            due += half
+        res.led_expected[led] = expected
         # 在期限內完成的次數：到 end 為止，或是稍晚但有正當理由
-        done = [(due, t) for _, due, t in toggles if t <= end or on_time(due, t)]
+        done = [(d, t) for _, d, t in toggles if t <= end or on_time(d, t)]
         count = len(done)
         # 暫存器寫入沒有時間，只有順序；順序已經由 _check_gpio 逐筆對過，這裡只看數量夠不夠
         writes = min(count, sum(w[0] == led for w in res.led_writes or []))
-        res.led_counts[led] = (count, writes, max((t - due for due, t in done), default=0))
+        res.led_counts[led] = (count, writes, max((t - d for d, t in done), default=0))
         for name, n in (("紀錄", count), ("暫存器寫入", writes)):
             if n < expected and (name == "紀錄" or res.led_writes is not None):
                 res.errors.append(f"LED {led} 的切換次數不對：到 {end} ms 為止應有 {expected} 次，{name}只有 {n} 次")
         bad = [x for x in toggles if not on_time(*x[1:])]
         if bad:
-            n, due, t = bad[0]
+            n, d, t = bad[0]
             res.errors.append(f"LED {led} 有 {len(bad)} 次沒有準時{'，而且無法用阻塞工作解釋' if late_in_work else ''}。"
-                              f"第一次是第 {n} 次：應在 {due} ms，實際 {t} ms（晚 {t - due} ms）")
+                              f"第一次是第 {n} 次：應在 {d} ms，實際 {t} ms（晚 {t - d} ms）")
+
+
+def _check_rates(res, first_half):
+    """每次有效按下，LED 0 都要換一次頻率；沒按就不能換。"""
+    waiting, half = False, str(first_half)
+    for r in res.records:
+        if r.evt == "BTN" and r.args == ("1",):
+            if waiting:
+                res.errors.append(f"按下之後沒有換 LED 頻率（{r.ms} ms 之前那一次）")
+            waiting = True
+        elif r.evt == "RATE":
+            if not waiting:
+                res.errors.append(f"沒有按下卻換了 LED 頻率：{r}")
+            elif r.args[1] == half:
+                res.errors.append(f"LED 頻率沒有真的改變：{r}")
+            waiting, half = False, r.args[1]
+    if waiting:
+        res.errors.append("最後一次按下之後沒有換 LED 頻率")
+
+
+def _check_exti(res, edges, expect_drops):
+    """ISR 的計數要和 PC 端實際送出的邊緣一致，而且收下的每一個都要有下落。"""
+    reports = [r for r in res.records if r.evt == "EXTI"]
+    if not reports:
+        res.errors.append("沒有收到任何 EXTI 回報")
+        return
+    for r in reports:
+        accepted, ignored, dropped, handled, waiting = map(int, r.args)
+        sent = [level for us, level in edges if us < r.ms * 1000]
+        if (accepted, ignored) != (sent.count(0), sent.count(1)):
+            res.errors.append(f"{r.ms} ms 時，ISR 說收下 {accepted} 個、略過 {ignored} 個邊緣，"
+                              f"實際送出的是下降 {sent.count(0)} 個、上升 {sent.count(1)} 個")
+        # 排隊中的也可能是 PRESS／RELEASE，所以它只是上限
+        if not 0 <= accepted - handled - dropped <= waiting:
+            res.errors.append(f"{r.ms} ms 時對不起來：收下 {accepted} 個，處理 {handled} 個，"
+                              f"丟掉 {dropped} 個，還在排隊的最多 {waiting} 個")
+    res.exti = tuple(map(int, reports[-1].args))
+    if res.exti[2] and not expect_drops:
+        res.errors.append(f"queue 滿了，丟掉 {res.exti[2]} 個邊緣")
+    if expect_drops and not res.exti[2]:
+        res.errors.append("這次應該要把 queue 塞滿，卻一個都沒丟")
 
 
 def _check_race(res, minimum):
@@ -297,7 +351,8 @@ def _check_fpu(res, minimum):
 
 
 def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=None, expect_assert=None, min_fpu=None,
-          led_ms=None, late_in_work=False, count_ms=None, min_race=None):
+          led_ms=None, late_in_work=False, count_ms=None, min_race=None,
+          edges=None, expect_drops=False):
     res = Result()
     _check_stream(lines, res)
     if not res.records:
@@ -311,9 +366,12 @@ def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=No
         _check_beats(res, beat_ms)
     if presses is not None:
         _check_buttons(res, presses, allow_missed_in_work)
+    if edges is not None:
+        _check_exti(res, edges, expect_drops)
     if gpio is not None:
         _check_gpio(res, gpio)
-    if led_ms is not None:
+    if led_ms is not None:  # 裸機版的按鍵不會換頻率，它也不用這一項
+        _check_rates(res, led_ms[0])
         _check_led_schedule(res, led_ms, late_in_work, count_ms)
     return res
 
@@ -335,6 +393,9 @@ def summary(res):
         out.append(f"搶送事件 task {who}：{n} 筆")
     if res.pressed:
         out.append(f"按鍵 {res.pressed} 次，收到 {res.received} 次，漏接 {len(res.missed)} 次 {res.missed or ''}".rstrip())
+    if res.exti:
+        out.append("EXTI：收下 {} 個邊緣，略過 {} 個，queue 滿丟掉 {} 個，處理 {} 個".format(*res.exti)
+                   + (f"，還在排隊 {res.exti[4]} 個" if res.exti[4] else ""))
     return out
 
 
@@ -353,12 +414,15 @@ def main():
     ap.add_argument("--count-ms", type=int, metavar="T", help="LED 的次數與時刻只看到第 T 毫秒為止（含）")
     ap.add_argument("--late-in-work", action="store_true", help="LED 晚切換若剛好是被阻塞工作拖到，不算錯（對照組用）")
     ap.add_argument("--min-race", type=int, metavar="N", help="搶著送事件的兩個 task 各要送至少 N 筆")
+    ap.add_argument("--edges", type=Path, help="presses.py 產生的邊緣 JSON，拿來核對 ISR 的計數")
+    ap.add_argument("--expect-drops", action="store_true", help="queue 必須滿過（對照組用）")
     a = ap.parse_args()
     lines = a.log.read_text("ascii", "replace").splitlines()
     presses = [tuple(p) for p in json.loads(a.presses.read_text())] if a.presses else None
     gpio = a.gpio_log.read_text("utf-8", "replace").splitlines() if a.gpio_log else None
     res = check(lines, presses, gpio, a.allow_missed_in_work, a.beat_ms, a.expect_assert, a.min_fpu,
-                a.led_ms, a.late_in_work, a.count_ms, a.min_race)
+                a.led_ms, a.late_in_work, a.count_ms, a.min_race,
+                json.loads(a.edges.read_text()) if a.edges else None, a.expect_drops)
     print("\n".join(summary(res)))
     for e in res.errors:
         print(f"不通過：{e}")

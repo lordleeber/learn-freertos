@@ -78,6 +78,34 @@ bool board_button_pressed(void)
     return port_button_pressed();
 }
 
+void board_button_irq_init(uint32_t priority)
+{
+    /* SYSCFG 決定 EXTI0 接到哪一個 port 的第 0 腳。0 是 port A */
+    RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
+    (void)RCC->APB2ENR;
+    SYSCFG->EXTICR[0] &= ~SYSCFG_EXTICR1_EXTI0;
+
+    /* 只要從高變低（falling）。放開不必靠中斷，去彈跳取樣時自己會看到 */
+    EXTI->RTSR &= ~EXTI_RTSR_TR0;
+    EXTI->FTSR |= EXTI_FTSR_TR0;
+    EXTI->PR = EXTI_PR_PR0; /* 開機到現在可能已經記了一筆，先清掉 */
+    EXTI->IMR |= EXTI_IMR_MR0;
+
+    NVIC_SetPriority(EXTI0_IRQn, priority);
+    NVIC_EnableIRQ(EXTI0_IRQn);
+}
+
+bool board_button_irq_ack(void)
+{
+    /* PR 記著哪幾條線發生了「設定要的那種」邊緣。QEMU 的模型兩種邊緣都會進中斷，但只有
+     * 設定的那種才會記在 PR，所以一定要看它。真的晶片不會因為上升邊緣進來，檢查也沒有壞處。 */
+    if ((EXTI->PR & EXTI_PR_PR0) == 0u) {
+        return false;
+    }
+    EXTI->PR = EXTI_PR_PR0; /* 寫 1 才是清除。不清的話，中斷一結束又會馬上再進來 */
+    return true;
+}
+
 void board_uart_write(const char *data, size_t len)
 {
     for (size_t i = 0; i < len; i++) {

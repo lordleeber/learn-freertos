@@ -11,7 +11,7 @@
  * F411 沒有 CCM，所以韌體本身不會用到這塊位址。沒有放檔案時內容是 0。 */
 #define SCHEDULE_ADDR  0x10000000u
 #define SCHEDULE_MAGIC 0x3159454Bu
-#define SCHEDULE_MAX   1000u
+#define SCHEDULE_MAX   4000u
 
 struct press {
     uint32_t down_ms; /* 含 */

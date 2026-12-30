@@ -15,4 +15,6 @@ echo "== 裸機基線"
 scripts/sim_test.sh
 echo "== FreeRTOS 韌體"
 scripts/rtos_test.sh
+echo "== FreeRTOS 按鍵"
+scripts/button_test.sh
 echo "test_all: 全部通過（只在電腦上，沒有碰到板子）"

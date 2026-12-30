@@ -14,6 +14,7 @@ int main(void)
     /* 這時排程器還沒啟動，建立的順序不影響誰先執行，啟動後由優先權決定 */
     heartbeat_start();
     blink_start();
+    button_start();
     work_start();
 
     vTaskStartScheduler();

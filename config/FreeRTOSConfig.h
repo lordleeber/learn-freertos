@@ -6,6 +6,7 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
+#include "app_tasks.h"
 #include "board.h"
 #include "rtos_assert.h"
 #include "stack_bytes.h"
@@ -22,9 +23,16 @@
 
 #define configUSE_PREEMPTION 1 /* 高優先權的 task 一就緒就立刻換上去 */
 #define configUSE_TIME_SLICING 1 /* 同優先權的 task 每個 tick 輪流 */
-#define configMAX_PRIORITIES 5 /* 0（idle）～4 */
+#define configMAX_PRIORITIES 6 /* 0（idle）～5。平常最高用到 4，5 留給對照組 */
 #define configMINIMAL_STACK_SIZE STACK_BYTES(512) /* idle task 用的就是這個大小 */
 #define configMAX_TASK_NAME_LEN 16
+
+/* ---- software timer：由核心自己的一個 task 依時間呼叫我們的函式 ---- */
+
+#define configUSE_TIMERS 1 /* 按鍵去彈跳用 */
+#define configTIMER_TASK_PRIORITY PRIO_TIMER /* 和其他 task 的優先權放在一起，見 app_tasks.h */
+#define configTIMER_QUEUE_LENGTH 8 /* 開始、停止這些命令也是用 queue 傳給 timer task 的 */
+#define configTIMER_TASK_STACK_DEPTH STACK_BYTES(1024) /* 我們的 on_sample() 就在這個 stack 上執行 */
 
 /* ---- 記憶體 ---- */
 
@@ -69,7 +77,6 @@
 
 /* ---- 目前用不到的功能 ---- */
 
-#define configUSE_TIMERS 0 /* Step 5 的去彈跳才打開 */
 #define configUSE_MUTEXES 0 /* Step 7 才打開 */
 #define configUSE_EVENT_GROUPS 0
 #define configUSE_STREAM_BUFFERS 0 /* Step 10 才打開 */

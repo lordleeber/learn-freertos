@@ -266,6 +266,83 @@ class LedSchedule(unittest.TestCase):
                 self.assertTrue(any("無法用阻塞工作解釋" in e for e in r.errors))
 
 
+class LedRate(unittest.TestCase):
+    """每次按下，LED 0 在 200 與 100 ms 之間切換。新的週期從下一次等待開始算。"""
+
+    @staticmethod
+    def run_(*events, **kw):
+        return cl.check(log(BOOT, *events, (900, "BEAT", 0)), led_ms=[200, 700], count_ms=800, **kw)
+
+    HEAD = [(200, "LED", 0, 1), (250, "BTN", 1), (250, "RATE", 0, 100), (270, "BTN", 0)]
+    LED1 = (700, "LED", 1, 1)
+
+    def test_new_rate_applies_after_the_wait_already_running(self):
+        r = self.run_(*self.HEAD, (400, "LED", 0, 0), (500, "LED", 0, 1), (600, "LED", 0, 0),
+                      (700, "LED", 0, 1), self.LED1, (800, "LED", 0, 0))
+        self.assertEqual((r.errors, r.led_counts[0]), ([], (6, 0, 0)))
+
+    def test_led_that_ignores_the_new_rate_fails(self):
+        r = self.run_(*self.HEAD, (400, "LED", 0, 0), (600, "LED", 0, 1), self.LED1, (800, "LED", 0, 0))
+        self.assertTrue(any("LED 0" in e for e in r.errors))
+
+    def test_order_within_the_same_millisecond_decides(self):
+        after = [(200, "LED", 0, 1), (400, "LED", 0, 0), (400, "BTN", 1), (400, "RATE", 0, 100), (420, "BTN", 0)]
+        self.assertEqual(self.run_(*after, (600, "LED", 0, 1), (700, "LED", 0, 0), self.LED1, (800, "LED", 0, 1)).errors, [])
+        before = [(200, "LED", 0, 1), (400, "BTN", 1), (400, "RATE", 0, 100), (400, "LED", 0, 0), (420, "BTN", 0)]
+        self.assertEqual(self.run_(*before, (500, "LED", 0, 1), (600, "LED", 0, 0), (700, "LED", 0, 1), self.LED1,
+                                   (800, "LED", 0, 0)).errors, [])
+
+    def test_every_press_must_change_the_rate(self):
+        steady = [(t, "LED", 0, i % 2) for i, t in enumerate(range(200, 801, 200), 1)]
+        for extra in ([(250, "BTN", 1), (270, "BTN", 0)],  # 按了沒換
+                      [(250, "BTN", 1), (250, "RATE", 0, 200), (270, "BTN", 0)],  # 說換了，其實還是 200
+                      [(250, "RATE", 0, 200)],  # 沒按卻換，而且值沒有變
+                      ):
+            with self.subTest(extra):
+                events = sorted([*steady, *extra, self.LED1], key=lambda e: e[0])
+                self.assertTrue(any("頻率" in e for e in self.run_(*events).errors))
+
+
+class Exti(unittest.TestCase):
+    """EXTI 事件：收下、略過、丟掉、處理。PC 端知道實際送了哪些邊緣，拿來對。"""
+
+    # 一次按鍵，按下時抖一下：下降 2 次、上升 2 次
+    EDGES = [(100800, 0), (101800, 1), (102800, 0), (120800, 1), (500800, 0), (501800, 1)]
+
+    @staticmethod
+    def run_(*exti, **kw):
+        return cl.check(log(BOOT, (107, "BTN", 1), (107, "RATE", 0, 100), (125, "BTN", 0), (125, "EXTI", *exti)),
+                        edges=Exti.EDGES, **kw)
+
+    def test_counts_match_the_edges_so_far(self):
+        r = self.run_(2, 2, 0, 2, 0)
+        self.assertEqual((r.errors, r.exti), ([], (2, 2, 0, 2, 0)))
+
+    def test_wrong_direction_counted_as_a_press_fails(self):
+        self.assertTrue(any("邊緣" in e for e in self.run_(4, 0, 0, 4, 0).errors))
+
+    def test_missing_edge_fails(self):
+        self.assertTrue(any("邊緣" in e for e in self.run_(1, 2, 0, 1, 0).errors))
+
+    def test_dropped_messages_fail_unless_expected(self):
+        self.assertTrue(any("queue" in e for e in self.run_(2, 2, 1, 1, 0).errors))
+        self.assertEqual(self.run_(2, 2, 1, 1, 0, expect_drops=True).errors, [])
+        self.assertTrue(any("queue" in e for e in self.run_(2, 2, 0, 2, 0, expect_drops=True).errors))
+
+    def test_silently_lost_message_fails(self):
+        # 收下 2 個、處理 1 個、又說沒有丟掉
+        self.assertTrue(any("對不起來" in e for e in self.run_(2, 2, 0, 1, 0).errors))
+
+    def test_edge_still_waiting_in_the_queue_is_not_lost(self):
+        # 送 BTN 的時候又來一個邊緣：收下了、還沒處理，但看得到它在 queue 裡
+        self.assertEqual(self.run_(2, 2, 0, 1, 1).errors, [])
+        self.assertTrue(any("對不起來" in e for e in self.run_(2, 2, 0, 3, 1).errors))
+
+    def test_no_report_at_all_fails(self):
+        lines = log(BOOT, (600, "BEAT", 0))
+        self.assertTrue(any("EXTI" in e for e in cl.check(lines, edges=self.EDGES).errors))
+
+
 class Beats(unittest.TestCase):
     """心跳每 500 ms 一筆，第一筆在 500 ms，編號從 0 開始。"""
 

@@ -9,6 +9,7 @@ scripts/setup.sh       # 第一次，或換了釘住的版本之後
 scripts/test_all.sh    # 編 host、qemu、blackpill，跑全部 [PC] 測試；送 PR 前一定要過
 scripts/sim_test.sh    # 只跑裸機基線，紀錄在 build/sim/
 scripts/rtos_test.sh   # 只跑 FreeRTOS 韌體，紀錄在 build/sim-rtos/
+scripts/button_test.sh # 從模擬器外部按 100 次（含抖動），紀錄在 build/sim-btn/
 scripts/build_book.py  # 改了 docs/_src/ 之後重建教學頁；--check 只核對
 ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 ```
@@ -47,6 +48,8 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 
 - 這塊板子的 loader 不收二進位檔（QEMU 把 `ram_size` 設成 0），要用 Intel HEX。
 - 載入 `.elf` 會在紀錄裡留下一堆 `rejected` 的 flash 寫入，改載 `.bin`。
-- 按鍵邊緣可以從外部注入：開 `-qtest`，送 `set_irq_in /machine/soc/syscfg unnamed-gpio-in <腳位> <0|1>`。Step 5 會用到；EXTI 兩種邊緣都會觸發，ISR 要檢查 `EXTI->PR`。
+- 按鍵邊緣從外部注入：`sim_test.sh` 設 `SIM_INJECT=1`，由 `scripts/inject_edges.py` 做。它借用 TIM4 當鬧鐘，所以韌體不能用 TIM4。EXTI 兩種邊緣都會進中斷，ISR 要檢查 `EXTI->PR`。
+- 想看每一次進中斷，設 `SIM_TRACE=int`，紀錄在該次輸出目錄的 `qemu.log`。輸出很大，要先過濾再看。
+- 計時器模型和真的晶片不同：`CNT` 不會在 `ARR` 歸零，計數頻率固定 1 GHz。
 - 核心有沒有真的在切換 task，看 `-d int`：例外 11 是 SVC、14 是 PendSV、15 是 SysTick。
 - 監控介面的 `xp /1wx 位址` 讀得到 SysTick、NVIC 這些 CPU 內部暫存器，不必改韌體。
