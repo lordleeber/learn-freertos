@@ -101,6 +101,8 @@ class SerialBoard:
 
     def close(self):
         if self.fd is not None:
+            with contextlib.suppress(OSError):
+                fcntl.ioctl(self.fd, termios.TIOCNXCL)  # 不放棄獨占的話，另一端還開著時 esptool 會打不開
             os.close(self.fd)
             self.fd = None
 
@@ -463,7 +465,8 @@ class Hil:
                     self.board.press(False)
                     s.idle(rng.uniform(0.030, 0.080))
             finally:
-                self.board.press(False)
+                with contextlib.suppress(OSError):  # 線掉了的話，讓原本的錯誤傳出去
+                    self.board.press(False)
             s.idle(0.5)
         lines, errors = self.check("auto_press", "--pressed", self.auto_presses, "--led-ms", "200,700", "--beat-ms", 500)
         self.report("auto_press", self.pick(lines, "按鍵 ", "EXTI"), errors)
@@ -474,10 +477,14 @@ class Hil:
                 continue
             with self.session(f"fault_{kind}") as s:
                 s.boot()
-                s.idle(0.5)
-                s.write(kind.encode())
-                s.wait(r"CPU halted\.", 15)
-                s.idle(1.5)  # 應該什麼都不會再來
+                try:
+                    s.idle(0.5)
+                    s.write(kind.encode())
+                    s.wait(r"CPU halted\.", 15)
+                    s.idle(1.5)  # 應該什麼都不會再來
+                except Rebooted:
+                    self.report(f"fault_{kind}（{title}）", "沒有停住", ["板子重新開機了，應該要停住才對"])
+                    continue
             told, errors = judge_fault(kind, s.lines)
             self.report(f"fault_{kind}（{title}）", told, errors)
 
@@ -523,16 +530,20 @@ class Hil:
             s.idle(0.3)
         (self.out / "presses.json").write_text(json.dumps(groups))
         told, errors = judge_groups(groups)
-        lines, more = self.check("presses", "--pressed", sum(got for got, _ in groups), "--led-ms", "200,700", "--beat-ms", 500)
+        # 一組一組的次數上面判過了。這裡用全部的次數，因為回答問題時也可能多按幾下
+        total = sum(",BTN,1*" in x for x in s.lines)
+        lines, more = self.check("presses", "--pressed", total, "--led-ms", "200,700", "--beat-ms", 500)
         if not rate:
             errors.append("人看到的：紅光沒有跟著切換")
         self.report("presses", told + "；" + self.pick(lines, "EXTI"), errors + more)
 
     def auto(self):
-        self.flash("burst")
-        self.queue()
-        self.flash("trouble")
-        self.faults()
+        if self.wanted("queue"):
+            self.flash("burst")
+            self.queue()
+        if self.wanted("faults"):
+            self.flash("trouble")
+            self.faults()
         self.flash("rtos")
         for name in ("task", "uart", "newline", "baud", "auto_press"):
             if self.wanted(name):
@@ -572,7 +583,7 @@ def finish(hil, stopped):
         text += [f"{'通過　' if ok else '不通過'} {name}：{told}", *(f"         {e}" for e in errors)]
     text.append(f"結果：{good} 項通過，{bad} 項不通過" + (f"，沒有測完：{stopped}" if stopped else ""))
     (hil.out / "summary.txt").write_text("\n".join(text) + "\n")
-    path = hil.out.with_suffix(".zip")
+    path = hil.out.with_name(hil.out.name + ".zip")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(hil.out.iterdir()):
             z.write(f, f"{hil.out.name}/{f.name}")
@@ -590,6 +601,8 @@ def main(argv=None, board=None, build=True, **kw):
     out = a.out or ROOT / "build/esp32c3-hil" / time.strftime("%Y%m%d-%H%M%S")
     hil, stopped, code = None, None, 2
     try:
+        if out.exists():
+            raise HilError(f"已經有 {out} 了，換一個名稱，紀錄才不會混在一起")
         board = board or SerialBoard(a.port or find_port())
         print(f"板子在 {board.port}")
         board.open()  # 權限不對的話，現在就說，不要等到燒錄
@@ -609,6 +622,12 @@ def main(argv=None, board=None, build=True, **kw):
     except HilError as e:
         stopped = str(e)
         print(f"\nesp32c3_hil: {e}", file=sys.stderr)
+    except subprocess.TimeoutExpired:
+        stopped = "燒錄太久沒有結束。重新插拔 USB 再試"
+        print(f"\nesp32c3_hil: {stopped}", file=sys.stderr)
+    except (OSError, termios.error) as e:  # 讀寫到一半線掉了，會從任何一個地方冒出來
+        stopped = f"序列埠斷了，USB 線是不是鬆了？（{e}）"
+        print(f"\nesp32c3_hil: {stopped}", file=sys.stderr)
     except KeyboardInterrupt:
         stopped, code = "按了 Ctrl-C", 130
     finally:

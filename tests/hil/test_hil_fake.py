@@ -15,6 +15,7 @@ import threading
 import time
 import tty
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -138,6 +139,16 @@ class FakeBoard(hil.SerialBoard):
         test.addCleanup(self.stop)
         self.open()
 
+    def flash(self, name):
+        return ""
+
+    def unplug(self):
+        """USB 線掉了：兩端都關掉，之後讀寫都是 EIO。"""
+        self.firmware.stopped = True
+        self.firmware.join()
+        os.close(self.slave)
+        os.close(self.master)
+
     def stop(self):
         if self.firmware:
             self.firmware.stopped = True
@@ -254,6 +265,15 @@ class WithBoard(unittest.TestCase):
         self.assertIn("1 組自己數錯", told)
         self.assertEqual(self.left, [])
 
+    def test_presses_outside_the_groups_do_not_fail(self):
+        # 問「紅光有沒有跟著切換」的時候，很自然會再按幾下看看
+        def look(board):
+            push(2)(board)
+            return "y"
+        with THREE:
+            ok, _, errors = self.run_("presses", [push(10)] * 3 + [look])
+        self.assertTrue(ok, errors)
+
     def test_lost_press_fails_when_the_person_is_sure(self):
         with THREE:
             ok, _, errors = self.run_("presses", [push(10), "y"] + [push(10)] * 3 + ["y"], lose=(4,))
@@ -286,6 +306,58 @@ class WithBoard(unittest.TestCase):
         ok, _, errors = self.run_("led", ["n", "紅的變成綠的"])
         self.assertFalse(ok)
         self.assertIn("人看到的：紅的變成綠的", errors)
+
+
+class WholeRun(unittest.TestCase):
+    """從 main() 進去：不管怎麼結束，都要留下 summary.txt 與 zip。"""
+
+    def run_main(self, board, *argv, answers=(), **kw):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name) / "v1.2"
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = hil.main([*argv, "--out", str(out)], board, build=False, keyboard=Person(board, answers), **kw)
+        with zipfile.ZipFile(f"{out}.zip") as z:
+            return code, z.read("v1.2/summary.txt").decode()
+
+    def test_hands(self):
+        with THREE:
+            code, text = self.run_main(FakeBoard(self), "--hands", answers=["y", push(10), push(10), push(10), "y"])
+        self.assertEqual(code, 0, text)
+        self.assertIn("2 項通過，0 項不通過", text)
+
+    def test_unplugged_while_the_pc_is_pressing(self):
+        board = FakeBoard(self)
+        press, count = board.press, iter(range(100))
+
+        def falls_out(down):
+            if next(count) == 9:
+                board.unplug()
+            press(down)
+        board.press = falls_out
+        code, text = self.run_main(board, "--auto", skip=("queue", "faults", "task", "uart", "newline", "baud"))
+        self.assertEqual(code, 2)
+        self.assertIn("沒有測完：序列埠斷了", text)
+
+    def test_reboot_instead_of_halt_is_a_failure_and_the_rest_goes_on(self):
+        board = FakeBoard(self)
+
+        class Reboots(Firmware):
+            def command(self, now, text):
+                pass
+
+            def run(self):
+                time.sleep(0.8)
+                self.boot()
+        with mock.patch(f"{__name__}.Firmware", Reboots):
+            code, text = self.run_main(board, "--auto", skip=("queue", "fault_a", "task", "uart", "newline", "baud", "auto_press"))
+        self.assertEqual(code, 1)
+        self.assertEqual(text.count("重新開機"), 2, text)  # 兩種都做了，都不通過
+
+    def test_existing_directory_is_refused_before_touching_the_board(self):
+        with tempfile.TemporaryDirectory() as out, contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(hil.main(["--out", out], mock.Mock(**{"open.side_effect": AssertionError})), 2)
+        self.assertIn("已經有", said.getvalue())
 
 
 class Judges(unittest.TestCase):
@@ -354,6 +426,15 @@ class Lines(unittest.TestCase):
 
     def test_press_never_touches_reset(self):
         self.assertEqual(self.sets(lambda b: (b.press(True), b.press(False))), [(True, False), (False, False)])
+
+
+    def test_close_gives_up_exclusive_use(self):
+        # 不放棄的話，另一端還開著的時候（QEMU 的 pty），esptool 會打不開。root 不受限制，所以看有沒有呼叫
+        board = hil.SerialBoard(os.devnull)
+        board.fd = os.open(os.devnull, os.O_RDWR)
+        with mock.patch.object(hil.fcntl, "ioctl") as ioctl:
+            board.close()
+        self.assertEqual([c.args[1] for c in ioctl.call_args_list], [termios.TIOCNXCL])
 
 
 if __name__ == "__main__":
