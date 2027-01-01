@@ -16,7 +16,8 @@
 | Step 7：優先權反轉、UART 改由單一 task 送 | 在 QEMU 上通過，同一台雲端機器。只比趨勢，毫秒數不代表板子 |
 | Step 8：比較 queue 與 task notification | 在 QEMU 上通過，同一台雲端機器。按鍵暫時維持用 queue，等 Step 9 量完時間再定案 |
 | Step 10a：UART 命令列 | 在 QEMU 上通過，同一台雲端機器。送 1,000 條命令，1,000 個回應都正確。DMA 接收與板子上的壓力測試是 Step 10b，**還沒做** |
-| Step 15a：移植到 ESP32-C3 | 在樂鑫的 QEMU 上通過，同一台雲端機器。60 秒的事件和 STM32 逐筆相同。按鍵、LED 與實機是 Step 15b，**還沒做** |
+| Step 15a：移植到 ESP32-C3 | 在樂鑫的 QEMU 上通過，同一台雲端機器。60 秒的事件和 STM32 逐筆相同。按鍵、LED 與實機是 Step 15b |
+| Step 15b：ESP32-C3 上板 | **還沒驗收。** 按鍵、RGB LED 與上板腳本寫好了，只在 QEMU 和假的板子上跑過，等使用者在 ESP32-C3-DevKitM-1 上跑 |
 | 在 Black Pill 上執行 | **還沒有。** `blackpill` 的韌體只編譯過，沒有燒進任何板子。ESP32-C3 也一樣 |
 
 每個板子都有三個韌體，數字都在 [docs/baseline.md](docs/baseline.md)：
@@ -55,6 +56,7 @@ tests/sh/test_inversion.sh                                    # 優先權反轉�
 scripts/button_test.sh                                        # 從模擬器外部按 100 次按鍵
 scripts/command_test.sh                                       # 送 1,000 條命令，逐筆核對回應
 scripts/esp32c3_build.sh && scripts/esp32c3_test.sh           # ESP32-C3 的韌體與三項驗收
+scripts/esp32c3_hil.sh                                        # 接上 ESP32-C3 板子：燒錄與上板驗收
 ```
 
 紀錄分別放在 `build/sim/`、`build/sim-rtos/`、`build/sim-btn/` 與 `build/sim-cmd/`：`uart.log` 是韌體送出的事件，`qemu.log` 是模擬器記下的暫存器存取。

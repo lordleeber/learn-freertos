@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""在 ESP32-C3-DevKitM-1 上跑 Step 15b 的驗收。平常由 scripts/esp32c3_hil.sh 執行，它會先編好韌體。
+"""在 ESP32-C3-DevKitM-1 上跑 Step 15b 的驗收。由 scripts/esp32c3_hil.sh 執行，它會準備好 ESP-IDF 的環境。
 
   （都不加）  全部：先燒錄、自動測試，再請人看 LED、按 BOOT 鍵
   --auto      只做自動的部分，不需要人
@@ -579,7 +579,7 @@ def finish(hil, stopped):
     print(f"\n結果：{last}（{good} 項通過，{bad} 項不通過）\n紀錄：{path}")
 
 
-def main(argv=None, board=None, **kw):
+def main(argv=None, board=None, build=True, **kw):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port")
     ap.add_argument("--out", type=Path, help="預設 build/esp32c3-hil/<日期時間>")
@@ -593,6 +593,10 @@ def main(argv=None, board=None, **kw):
         board = board or SerialBoard(a.port or find_port())
         print(f"板子在 {board.port}")
         board.open()  # 權限不對的話，現在就說，不要等到燒錄
+        if build:  # 找到板子之後才編譯，線沒接好的話馬上就知道
+            print("編譯三個韌體，第一次要等一下 …", flush=True)
+            if subprocess.run([ROOT / "scripts/esp32c3_build.sh", "rtos", "burst", "trouble"]).returncode:
+                raise HilError("編譯失敗，把上面的訊息貼給我")
         out.mkdir(parents=True)
         hil = Hil(board, out, **kw)
         if not a.hands:

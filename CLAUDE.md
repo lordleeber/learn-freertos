@@ -15,6 +15,7 @@ scripts/command_test.sh # 送 1,000 條命令，逐筆核對回應，紀錄在 b
 scripts/setup_esp32c3.sh # ESP-IDF 與樂鑫的 QEMU（約 3.9 GB）。連不到 PyPI 的環境加 --github
 scripts/esp32c3_build.sh # 編 ESP32-C3 的韌體到 build/esp32c3/
 scripts/esp32c3_test.sh  # ESP32-C3 的三項驗收，紀錄在 build/sim-esp32c3/
+scripts/esp32c3_hil.sh   # 要有板子：燒進 ESP32-C3-DevKitM-1 驗收，結果打包成 build/esp32c3-hil/*.zip
 scripts/build_book.py  # 改了 docs/_src/ 之後重建教學頁；--check 只核對
 ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 ```
@@ -37,6 +38,9 @@ ctest --test-dir build/host -R unit --output-on-failure   # 只跑單元測試
 - 保護共用的東西用 mutex，不用 binary semaphore；binary semaphore 只用來通知。
 - 韌體 `inversion`（`app/inversion.c`）是優先權反轉的實驗，和 `rtos` 分開，Step 9 要在板子上跑。
 - task 的優先權集中在 `app/app_tasks.h`；對照組的開關集中在 `app/experiment.h`，預設值就是主程式，測試用 `EXTRA_DEFINES` 改。要比較的兩組之間只能差一個；兩組共同的壓力條件（例如把 queue 縮小、把處理的人擋住）可以有好幾個。
+- ESP32-C3 燒進板子的和 QEMU 跑的是同一個檔案，韌體裡不分辨是不是模擬器（D19）。它的 QEMU 讀腳位永遠是 0，等於一直按著 BOOT。
+- 板上的 DTR／RTS 一次要兩條一起改（`SerialBoard.lines()`），分兩次會變成重置或按鍵。
+- 改了 `scripts/esp32c3_hil.py`，跑 `tests/hil/`（假的板子和人）與 `tests/sh/test_hil_qemu.sh`（QEMU 當板子，真的用 esptool 燒錄）。
 - 出事一律走 `app/fault.c`，直接輪詢 UART，不能用 queue、不能等鎖。`app/fault_trigger.c` 只給測試用。
 - 一個函式的區域變數不能超過 128 bytes（`board/stack_guard.h` 的護欄大小），編譯時會擋。大的陣列用 `static`。
 - `app/` 同時給 STM32 與 ESP32-C3 用，不能直接引用 `stm32f4xx.h`（`fault.c`、`fault_trigger.c` 除外，前者只編進 STM32，後者平常不編那一段）。ESP-IDF 寫法不同的地方改在 `board/esp32c3/compat/`，差異表在 `docs/esp32c3.md`（D18）。

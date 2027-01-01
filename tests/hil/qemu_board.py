@@ -65,7 +65,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
         board = QemuBoard(sys.argv[1], Path(tmp))
         try:
-            sys.exit(hil.main(["--auto", "--out", sys.argv[2]], board,
+            sys.exit(hil.main(["--auto", "--out", sys.argv[2]], board, build=False,
                               skip=("hclk", "baud", "auto_press", "fault_s")))
         finally:
             board.stop()

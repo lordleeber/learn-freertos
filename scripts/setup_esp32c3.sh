@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 安裝 ESP32-C3 要用的東西：ESP-IDF v6.1.1、RISC-V GCC、樂鑫的 QEMU，全部放在 .tools/，不動系統。
-# 只做 STM32 的話不需要。先跑過 scripts/setup.sh 再跑這支，要下載約 700 MB，裝好約 3.9 GB。
+# 只做 STM32 的話不需要；只做 ESP32-C3 的話，不必先跑 scripts/setup.sh。要下載約 700 MB，裝好約 3.9 GB。
 #
 # 用法：scripts/setup_esp32c3.sh              Python 套件用 ESP-IDF 官方的方法裝（從 PyPI）
 #       scripts/setup_esp32c3.sh --github     連不到 PyPI 時：全部從 GitHub 抓，見 esp32c3_from_github.sh
