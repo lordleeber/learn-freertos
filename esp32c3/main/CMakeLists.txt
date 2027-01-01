@@ -18,7 +18,7 @@ list(TRANSFORM SOURCES PREPEND "${ROOT}/")
 idf_component_register(
     SRCS ${SOURCES}
     PRIV_INCLUDE_DIRS "${ROOT}/board/esp32c3" "${ROOT}/board/esp32c3/compat" "${ROOT}/app" "${ROOT}/board"
-    PRIV_REQUIRES esp_driver_uart esp_hal_uart esp_timer riscv
+    PRIV_REQUIRES esp_driver_gpio esp_driver_rmt esp_driver_uart esp_hal_gpio esp_hal_uart esp_timer riscv
 )
 # app/ 在 STM32 那邊已經用更嚴格的警告編過。這裡少了 -Wconversion，因為 ESP-IDF 自己的標頭過不了
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror -Wshadow -Wframe-larger-than=128 -Wvla -Walloca)

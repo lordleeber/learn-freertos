@@ -27,9 +27,10 @@ ARGS = {
     "RSP": (NUMBER, ("OK", "UNKNOWN", "ARG", "LONG", "GARBLED", "OFF"), ("help", "stat", "led", "fault", "-"), NUMBER),
     "HELP": (None,), "RX": (NUMBER, NUMBER, NUMBER),
 }
-# ESP-IDF 的微秒計數從晶片開機就開始，毫秒數（tick）等排程器啟動才開始，實測差 17 ms。
+# ESP-IDF 的微秒計數從晶片開機就開始，毫秒數（tick）等排程器啟動才開始，QEMU 上差 17 ms。
+# 板子要等 flash 與時脈，會更久，還沒量過，先放寬到 200。
 # 排程器啟動後，建立 task 的那個 task 做完就消失了，它用掉的時間也不在回報裡
-ESP_IDF_EARLY_MS = 50
+ESP_IDF_EARLY_MS = 200
 HELP_LINES = 4  # help 命令列出幾條命令
 
 # 每一種 FAULT 後面一定要跟著哪些細節
@@ -71,6 +72,7 @@ class Result:
     race: dict = field(default_factory=dict)
     tasks: dict = field(default_factory=dict)  # 名稱 -> (stack 最小餘裕, CPU 最低 %, CPU 最高 %)
     status: int = 0  # 完整的狀態回報有幾次
+    early: float = 0.0  # 第一次狀態回報比時間戳記多算幾 ms
     heap_min: int = None
     rounds: int = 0  # 優先權反轉的實驗跑了幾輪
     inverted: int = 0  # 其中幾輪 mid 先於 high 完成
@@ -336,6 +338,36 @@ def _check_exti(res, edges, expect_drops):
         res.errors.append("這次應該要把 queue 塞滿，卻一個都沒丟")
 
 
+def _check_pressed(res, count):
+    """在板子上按鍵：沒有時間表可以對，只知道按了幾次。次數要剛好，ISR 收下的每個邊緣也要有下落。"""
+    got = [r.args[0] for r in res.records if r.evt == "BTN"]
+    res.pressed, res.received = count, got.count("1")
+    if res.received != count:
+        res.errors.append(f"按了 {count} 次，韌體說 {res.received} 次")
+    if got and got[-1] == "1":
+        res.errors.append("最後一次按下之後沒有放開")
+    reports = [r for r in res.records if r.evt == "EXTI"]
+    if not reports:
+        res.errors.append("沒有收到任何 EXTI 回報")
+        return
+    for r in reports:
+        accepted, _, dropped, handled, waiting = map(int, r.args)
+        if not 0 <= accepted - handled - dropped <= waiting:
+            res.errors.append(f"{r.ms} ms 時對不起來：收下 {accepted} 個，處理 {handled} 個，"
+                              f"丟掉 {dropped} 個，還在排隊的最多 {waiting} 個")
+    res.exti = tuple(map(int, reports[-1].args))
+    if res.exti[2]:
+        res.errors.append(f"queue 滿了，丟掉 {res.exti[2]} 個邊緣")
+    if res.exti[0] < count:
+        res.errors.append(f"按了 {count} 次，中斷卻只收下 {res.exti[0]} 個邊緣")
+
+
+def _check_hclk(res, hclk):
+    boot = res.records[0]
+    if boot.evt == "BOOT" and boot.args[1] != str(hclk):
+        res.errors.append(f"CPU 頻率應該是 {hclk}，BOOT 說是 {boot.args[1]}")
+
+
 def _check_commands(res, sent, expect_lost):
     """sent 是 [[送出的字, 應得的回應或 None], ...]。每一條都要有回應，而且內容要對。
 
@@ -458,6 +490,8 @@ def _check_status(res, minimum, early_ms):
         elapsed = stat.ms - (complete[i - 1][0].ms if i else 0)
         # 時間戳記只到毫秒，頭尾各差不到 1 ms，所以很短的一段（連續兩次 stat 命令）至少容許 1.5 ms
         allowed = max(elapsed * 0.01, 1.5)
+        if i == 0:
+            res.early = window / 1000 - elapsed
         if not -allowed <= window / 1000 - elapsed <= allowed + early:
             res.errors.append(f"{stat.ms} ms 的狀態回報說這段是 {window} 微秒，時間戳記卻過了 {elapsed} ms")
         total = sum(int(t.args[2]) for t in tasks)
@@ -575,7 +609,8 @@ def _check_fpu(res, minimum):
 def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=None, expect_assert=None, min_fpu=None,
           led_ms=None, late_in_work=False, count_ms=None, min_race=None,
           edges=None, expect_drops=False, expect_fault=None, min_status=None, inversion=None,
-          min_rounds=None, burst=None, commands=None, expect_lost=False, esp_idf=False):
+          min_rounds=None, burst=None, commands=None, expect_lost=False, esp_idf=False,
+          pressed=None, hclk=None):
     res = Result()
     _check_stream(lines, res, esp_idf)
     if not res.records:
@@ -597,6 +632,10 @@ def check(lines, presses=None, gpio=None, allow_missed_in_work=False, beat_ms=No
         _check_buttons(res, presses, allow_missed_in_work)
     if edges is not None:
         _check_exti(res, edges, expect_drops)
+    if pressed is not None:
+        _check_pressed(res, pressed)
+    if hclk is not None:
+        _check_hclk(res, hclk)
     if gpio is not None:
         _check_gpio(res, gpio)
     if led_ms is not None:  # 裸機版的按鍵不會換頻率，它也不用這一項
@@ -622,9 +661,11 @@ def summary(res):
     for who, n in sorted(res.race.items()):
         out.append(f"搶送事件 task {who}：{n} 筆")
     if res.pressed:
-        out.append(f"按鍵 {res.pressed} 次，收到 {res.received} 次，漏接 {len(res.missed)} 次 {res.missed or ''}".rstrip())
+        out.append(f"按鍵 {res.pressed} 次，收到 {res.received} 次，漏接 {max(res.pressed - res.received, 0)} 次 {res.missed or ''}".rstrip())
     if res.status:
         out.append(f"狀態回報 {res.status} 次，heap 最少剩過 {res.heap_min} bytes。各 task 的 stack 最小餘裕與 CPU 使用率：")
+        if res.early >= 2:
+            out.append(f"  第一次多算了排程器啟動前的 {res.early:.0f} ms")
         for name, (left, lo, hi) in sorted(res.tasks.items(), key=lambda kv: -kv[1][2]):
             out.append(f"  {name:<8} 剩 {left:>4} bytes，CPU {lo:.1f}～{hi:.1f}%")
     if res.waits:
@@ -669,6 +710,8 @@ def main():
     ap.add_argument("--min-rounds", type=int, metavar="N", help="至少要有 N 輪")
     ap.add_argument("--esp-idf", action="store_true",
                     help="ESP32-C3 的韌體：BOOT 之前可以有晶片印的開機訊息，第一次狀態回報可以多算開機那一小段")
+    ap.add_argument("--pressed", type=int, metavar="N", help="在板子上剛好按了 N 次，一次都不能少或多")
+    ap.add_argument("--hclk", type=int, metavar="HZ", help="BOOT 回報的 CPU 頻率要是這個值")
     a = ap.parse_args()
     lines = a.log.read_text("ascii", "replace").splitlines()
     presses = [tuple(p) for p in json.loads(a.presses.read_text())] if a.presses else None
@@ -677,7 +720,7 @@ def main():
                 a.led_ms, a.late_in_work, a.count_ms, a.min_race,
                 json.loads(a.edges.read_text()) if a.edges else None, a.expect_drops, a.expect_fault, a.min_status,
                 a.inversion, a.min_rounds, a.burst,
-                json.loads(a.commands.read_text()) if a.commands else None, a.expect_lost, a.esp_idf)
+                json.loads(a.commands.read_text()) if a.commands else None, a.expect_lost, a.esp_idf, a.pressed, a.hclk)
     print("\n".join(summary(res)))
     for e in res.errors:
         print(f"不通過：{e}")

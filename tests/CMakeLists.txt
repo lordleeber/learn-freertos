@@ -39,3 +39,8 @@ set_tests_properties(sh_uart_blocking PROPERTIES PROCESSORS 2)
 # 另外要 ESP-IDF，沒有安裝就略過
 add_test(NAME sh_esp32c3 COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/sh/test_esp32c3.sh")
 set_tests_properties(sh_esp32c3 PROPERTIES TIMEOUT 180 PROCESSORS 3 SKIP_RETURN_CODE 77)
+# 上板用的腳本：一個對著假的板子和假的人，一個對著樂鑫的 QEMU（真的用 esptool 燒錄）
+add_test(NAME py_hil_fake
+    COMMAND Python3::Interpreter -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/hil")
+add_test(NAME sh_hil_qemu COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/sh/test_hil_qemu.sh")
+set_tests_properties(sh_hil_qemu PROPERTIES TIMEOUT 180 SKIP_RETURN_CODE 77)

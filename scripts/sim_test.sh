@@ -7,11 +7,12 @@
 #
 # 環境變數（平常不必設）：
 #   SIM_BOARD     qemu（預設，STM32）或 esp32c3。esp32c3 一定要給 SIM_FIRMWARE、SIM_UNTIL_MS 與判定參數，
-#                 而且沒有按鍵，也不核對 LED 的暫存器寫入（那兩樣屬於 Step 15b）
+#                 而且它沒有模擬 GPIO：按鍵讀起來永遠是按著，也不核對 LED 的暫存器寫入
 #   SIM_WATCHDOG  1：打開 ESP32-C3 的看門狗。預設關掉，和官方的 idf.py qemu 一樣
 #   SIM_FIRMWARE  要跑哪個 .bin，預設是裸機的 build/qemu/superloop.bin
 #   SIM_PRESSES   按幾次按鍵，預設 20
 #   SIM_FIRST_MS  第一次按下在第幾毫秒，預設 500。0 代表開機前就按著
+#   SIM_HOLD      1：從開機起一直按著不放，要搭配 SIM_UNTIL_MS。ESP32-C3 的 QEMU 本來就是這樣
 #   SIM_BOUNCE    1：按鍵加上抖動與雜訊
 #   SIM_INJECT    1：每個邊緣都從外部送進 PA0，觸發真正的中斷（superloop 用輪詢，不需要）
 #   SIM_COMMANDS  commands.py 產生的 JSON：把裡面的命令送進 UART，全部收到回應之後才結束
@@ -81,6 +82,10 @@ trap 'exit 143' TERM
 
 presses=(--seed 1 --count "${SIM_PRESSES:-20}" --start "${SIM_FIRST_MS:-500}" --json "$OUT/presses.json" --edges "$OUT/edges.json" --hex "$RUN/presses.hex")
 [[ ${SIM_BOUNCE:-0} == 0 ]] || presses+=(--bounce)
+if [[ ${SIM_HOLD:-0} != 0 ]]; then
+    [[ -n ${SIM_UNTIL_MS:-} ]] || { echo "sim: SIM_HOLD 要搭配 SIM_UNTIL_MS" >&2; exit 1; }
+    presses+=(--hold --start 0)
+fi
 python3 "$ROOT/scripts/presses.py" "${presses[@]}"
 UNTIL=${SIM_UNTIL_MS:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[-1][1] + 1000)' "$OUT/presses.json")}
 rm -f "$OUT/uart.log" "$OUT/qemu.log"

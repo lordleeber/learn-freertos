@@ -2,7 +2,8 @@
 # ESP32-C3 的韌體在樂鑫的 QEMU 上：
 #   驗收     scripts/esp32c3_test.sh 的三項都要通過
 #   repeat   同一個韌體再跑一次 60 秒，UART 要逐字相同
-#   stm32    STM32 的韌體也跑 60 秒：兩顆晶片送出的事件，時間與內容都要相同
+#   stm32    STM32 的韌體也跑 60 秒：兩顆晶片送出的事件，時間與內容都要相同。樂鑫的 QEMU 沒有模擬 GPIO，
+#            按鍵讀起來像是從開機起一直按著，所以 STM32 這邊也一直按著
 #   slow     UART 送字和 115200 一樣慢，連續送 2,000 條命令（約 9 秒），看門狗開著：不能把忙碌當成出事
 #   assert、stack、hog  故意出事：ESP-IDF 會停住並印出原因，判定一定要不通過
 #   nodog    對照組，同 hog 但關掉看門狗：沒有人發現
@@ -30,7 +31,7 @@ repeat() {
 }
 
 stm32() {
-    SIM_BOARD=qemu SIM_FIRMWARE=$ROOT/build/qemu/rtos.bin SIM_UNTIL_MS=60050 \
+    SIM_BOARD=qemu SIM_HOLD=1 SIM_FIRMWARE=$ROOT/build/qemu/rtos.bin SIM_UNTIL_MS=60050 \
         "$ROOT/scripts/sim_test.sh" "$WORK/stm32.sim" --beat-ms 500 >"$WORK/stm32.out" 2>&1 || true
 }
 # 只留事件的時間與內容。拿掉序號與檢查碼；BOOT 是板子名稱，STAT 與 TASK 是記憶體和微秒，本來就不同

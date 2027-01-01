@@ -34,7 +34,7 @@ PC 命令 ──► UART RX+DMA ─► 命令 task ┘        （看門狗監看
 | **主板** | STM32F411CEU6 Black Pill | Cortex-M4F、最高 100 MHz、512 KB flash、128 KB SRAM、3 組 USART、有獨立看門狗 | [1] |
 | | 板上零件（以 WeAct V2.0 以後為準） | LED 在 PC13、低電位點亮；使用者按鍵 KEY 在 PA0、按下是低電位；石英 25 MHz；有 BOOT0 鍵，**沒有 ST-Link 也能用 USB 燒錄** | [3] |
 | 模擬 | QEMU `olimex-stm32-h405` | 晶片是 STM32F405，不是 F411。差異見 2.3 節 | [9] |
-| 最後移植 | ESP32-C3-DevKitM-1-N4X | 單核心 RISC-V、4 MB flash；RGB LED 在 GPIO8 | [14] |
+| 最後移植 | ESP32-C3-DevKitM-1-N4X | 單核心 RISC-V、4 MB flash；RGB LED（SK68XXMINI-HS）在 GPIO8；BOOT 鍵在 GPIO9、低電位有效；板上有 USB 轉 UART（CP2102N），它的 DTR 可以把 GPIO9 拉低 | [14][19] |
 | 備用 | STM32F103C8T6 | Cortex-M3、64 KB flash、20 KB SRAM；用來練習把同一套程式塞進小 RAM | [15] |
 | 備用 | ESP32（型號未確認） | 只有雙核心型號才用得到 | 使用者提供 |
 
@@ -544,6 +544,9 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 - [ESP32-C3] 15a 留下：用不合的速度送一段，韌體回報「收壞」，而且沒有執行任何命令；改回 115200 之後恢復正常。
 - [ESP32-C3] 15a 留下：stack 溢位時，晶片內建的護欄會停住，並說出是哪一個 task。QEMU 沒有模擬這個硬體。
 - [ESP32-C3] 15a 留下：`BOOT` 回報的 CPU 頻率是 160 MHz。QEMU 永遠回答 80 MHz。
+- [PC] 60 秒內的事件仍然和 STM32 逐筆相同；上板腳本本身在 QEMU 與假的板子上跑得過。（執行時加上的）
+
+進度（2027-01-02）：程式、上板腳本與 [PC] 驗收做完，[ESP32-C3] 的每一項都還沒有實機證據，所以上面都沒有打勾。
 
 ### Step 16（選做）：小 RAM 與雙核心
 
@@ -591,6 +594,10 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 
 - **D18 ESP32-C3 用 ESP-IDF 內建的核心，`app/` 一行都不為它改。** 寫法不同的地方集中在 `board/esp32c3/compat/`，連 `main()` 都是同一個。另一個選擇是在 `app/` 裡用 `#ifdef` 分兩種寫法，那樣每加一個功能都要想兩次。代價是多了一層轉接，看程式時要知道 `vTaskStartScheduler()` 在這裡被換掉了。出事時的回報不移植，直接用 ESP-IDF 的，因為它已經有暫存器與看門狗；代價是格式不同，PC 端只看得出「不通過」，原因要自己看文字。
 
+- **D19 ESP32-C3 燒進板子的和 QEMU 跑的是同一個檔案。** STM32 是編兩個韌體（D9），因為兩顆晶片的時脈與按鍵不同。這裡 QEMU 模擬的就是同一顆晶片，只是沒有 GPIO，讀到的永遠是 0，看起來像一直按著 BOOT。與其在韌體裡判斷是不是模擬器，不如讓 STM32 那邊也一直按著，再逐筆比。好處是 QEMU 驗過的就是要燒的那個檔案，按鍵「認出按下」的那一段也跟著跑到。代價是放開與中斷在 QEMU 走不到。
+
+- **D20 兩個 LED 事件合成板上的一顆 RGB LED，用 ESP-IDF 的 RMT driver 送。** LED 0 是紅光、1 是藍光，`app/` 不必知道只有一顆。這顆 LED 要用 0.1 µs 為單位的波形，用程式數時間會被中斷打斷。其他硬體都用最底層的函式自己寫，只有這裡用現成的 driver，因為它的 queue 與中斷和我們要學的東西無關，而且 QEMU 驗不到，自己寫的風險比較高。
+
 ### 後備方案
 
 | 風險 | 觸發條件 | 退路 | 代價 |
@@ -636,4 +643,6 @@ PR 開出後，由同一個 session 跑一次 `/code-review medium`，每一條�
 17. [FreeRTOS/FreeRTOS-LTS 202604.01-LTS](https://github.com/FreeRTOS/FreeRTOS-LTS/tree/202604.01-LTS)：`manifest.yml`
 18. [renode/renode v1.17.1](https://github.com/renode/renode/tree/v1.17.1)：`platforms/cpus/stm32f4.repl`（只讀過檔案，沒有執行）
 
-未附來源、憑一般知識寫下，執行到該 step 時要再確認的：HAL 使用 SysTick（D2）、PA0 是否需要內部上拉與開汲極接法（4.4 節）、ESP32-C3 板上 BOOT 鍵接的腳位（Step 15b）。ST 的參考手冊 RM0383 當天沒有讀到相關章節，時脈數值以 ST 自己的範例程式代替，Step 2 要再對一次。
+19. [ESP32-C3-DevKitM-1 電路圖 V1（20200915A）](https://dl.espressif.com/dl/schematics/SCH_ESP32-C3-DEVKITM-1_V1_20200915A.pdf)（快照 2026-12-27，只讀到文字，沒有看到圖）；[Zephyr 的板子定義](https://github.com/zephyrproject-rtos/zephyr/tree/main/boards/espressif/esp32c3_devkitm)（BOOT 鍵是 GPIO9）。2027-01-02 查閱
+
+未附來源、憑一般知識寫下，執行到該 step 時要再確認的：HAL 使用 SysTick（D2）、PA0 是否需要內部上拉與開汲極接法（4.4 節）。ST 的參考手冊 RM0383 當天沒有讀到相關章節，時脈數值以 ST 自己的範例程式代替，Step 2 要再對一次。

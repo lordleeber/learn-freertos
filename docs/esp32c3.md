@@ -1,12 +1,12 @@
 # 在 ESP32-C3 上跑：怎麼裝、怎麼共用、哪裡不同
 
-`rtos` 韌體的 ESP32-C3 版。**目前只在樂鑫的 QEMU 上跑過，沒有燒進任何板子。** 按鍵與 LED 是 Step 15b。
+`rtos` 韌體的 ESP32-C3 版。**目前只在樂鑫的 QEMU 上跑過，沒有燒進任何板子。** 按鍵與 LED 的程式寫好了，上板驗收（Step 15b）還沒做。
 
 ## 安裝與測試
 
 ```bash
-sudo apt install libslirp0 python3-venv    # 樂鑫的 QEMU 與 ESP-IDF 要用
-scripts/setup_esp32c3.sh                   # 全部放在 .tools/，下載約 700 MB，裝好約 3.9 GB
+sudo apt install build-essential cmake ninja-build git curl python3 python3-venv procps libslirp0
+scripts/setup_esp32c3.sh                   # 全部放在 .tools/，下載約 700 MB，裝好約 3.9 GB。不必先跑 setup.sh
 scripts/esp32c3_build.sh                   # 編四個韌體，後三個只給測試用
 scripts/esp32c3_test.sh                    # 三項驗收
 ```
@@ -14,6 +14,34 @@ scripts/esp32c3_test.sh                    # 三項驗收
 連不到 PyPI 的環境改用 `scripts/setup_esp32c3.sh --github`，Python 套件與 libslirp 從 GitHub 抓原始碼。**雲端驗過的只有 `--github` 這條路**；上面那一條用的是 ESP-IDF 官方的安裝程式，還沒有人跑過。
 
 版本：ESP-IDF v6.1.1，它的工具清單指定 RISC-V GCC 15.2.0（`esp-15.2.0_20251204`）與 QEMU `esp_develop_9.2.2_20260417`。
+
+## 在板子上跑
+
+板子是 ESP32-C3-DevKitM-1，用它的 Micro-USB 孔接到電腦。板上有 USB 轉 UART 晶片（CP2102N），不必另外接線。
+
+```bash
+sudo usermod -aG dialout $USER   # 只要一次。做完登出再登入，才有權限開序列埠
+scripts/esp32c3_hil.sh           # 編譯、燒錄、自動測試，最後請你看 LED、按 BOOT 鍵
+```
+
+結果打包成 `build/esp32c3-hil/<日期時間>.zip`。`--auto` 只做不需要人的部分，`--hands` 只做需要人的部分。
+
+| 用到的 | 腳位 | 說明 |
+|---|---|---|
+| UART0 | GPIO21 送、GPIO20 收 | 接到 CP2102N，電腦上是 `/dev/ttyUSB0` 這種名稱 |
+| BOOT 鍵 | GPIO9 | 按下是低電位。重新開機的那一刻按著，晶片會進入燒錄模式，不執行韌體 |
+| RGB LED | GPIO8 | LED 0 是紅光、LED 1 是藍光，都亮是紫色 |
+
+**電腦也能自己按 BOOT 鍵。** CP2102N 有兩條控制線：只有 RTS 動作是重置，只有 DTR 動作是把 GPIO9 拉低，和按鍵按下一樣。燒錄工具靠它們進入燒錄模式，上板腳本借來按鍵。它不會彈跳，所以仍然要人按 100 次。
+
+遇到問題時：
+
+| 看到 | 原因與做法 |
+|---|---|
+| 沒有權限開 `/dev/ttyUSB0` | 還沒加入 `dialout` 群組，或加了之後還沒重新登入 |
+| 找不到板子 | 多半是只能充電的 USB 線。換線或換孔 |
+| 看得到 USB 晶片，沒有序列埠 | 點字機的程式 `brltty` 搶走了。`sudo apt remove brltty` 之後重新插拔 |
+| 燒不進去 | 按住 BOOT、按一下 RST、放開 BOOT，再重跑 |
 
 ## 程式怎麼共用
 
@@ -49,6 +77,7 @@ scripts/esp32c3_test.sh                    # 三項驗收
 
 - `BOOT` 回報的 CPU 頻率是 80 MHz，但設定的是 160 MHz。樂鑫的 QEMU 不理會切換頻率的寫入，永遠回答 80 MHz（`hw/riscv/esp32c3_clk.c`）。
 - UART 送字不花時間，也不會漏字或收壞。
-- 沒有一般的 GPIO，所以沒有按鍵與 LED。`LED` 事件照送，但沒有接到任何腳位。
+- 沒有一般的 GPIO：寫入沒有作用，讀到的永遠是 0。BOOT 鍵是低電位有效，所以看起來像從開機起一直按著，第 5 ms 會有一筆 `BTN,1`。和 STM32 比較時，STM32 那邊也模擬成一直按著（`SIM_HOLD=1`）。燒進板子的是同一個檔案，韌體裡沒有替模擬器寫特例。
+- 沒有送波形的 RMT，所以看不出 LED 的顏色對不對。程式送了 4 次都等不到「送完了」，就不再送。
 - 看門狗預設是關的，和官方的 `idf.py qemu` 一樣；設 `SIM_WATCHDOG=1` 才打開。
 - 標準輸入不能接 `/dev/null`，否則 UART 不會有任何輸出。`sim_test.sh` 已經處理。
