@@ -41,6 +41,15 @@ class Pulses(unittest.TestCase):
         self.assertTrue(all(b - a < DEBOUNCE_MS for a, b in far))
 
 
+class Hold(unittest.TestCase):
+    def test_one_press_that_never_ends(self):
+        # ESP32-C3 的 QEMU 讀腳位永遠是 0，等於從開機起一直按著。STM32 要能照做才能比
+        (a, b), = presses.hold(0)
+        self.assertEqual(a, 0)
+        self.assertGreater(b, 24 * 3600 * 1000)
+        self.assertLess(b, 2**32)  # 放進記憶體的是 32 位元
+
+
 class Edges(unittest.TestCase):
     def test_press_is_low_and_release_is_high(self):
         us = presses.EDGE_OFFSET_US

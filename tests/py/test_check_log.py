@@ -661,7 +661,7 @@ class Status(unittest.TestCase):
         # 只能多算，不能少算；差太多，或不是第一次，也不能放過
         self.assertTrue(self.run_(short(1000, 945000, 945000), self.report(2000), esp_idf=True).errors)
         self.assertTrue(self.run_(short(1000, 1000000, 1045000), self.report(2000), esp_idf=True).errors)
-        self.assertTrue(self.run_(short(6, 80000, 80000), self.report(1006), esp_idf=True).errors)
+        self.assertTrue(self.run_(short(6, 260000, 260000), self.report(1006), esp_idf=True).errors)
         self.assertTrue(self.run_(self.report(1000), short(1006, 23250, 22600), esp_idf=True).errors)
 
     def test_no_stack_left_fails(self):
@@ -798,6 +798,45 @@ class Fpu(unittest.TestCase):
         lines = log(BOOT, *self.GOOD, (12, "FPU", 0, 1, 20000, 620496))
         self.assertEqual(cl.check(lines, min_fpu=1).errors, [])
         self.assertTrue(any("task 1" in e for e in cl.check(lines, min_fpu=2).errors))
+
+
+class Pressed(unittest.TestCase):
+    """板子上由人或 PC 按鍵：沒有模擬器的時間表可以對，只知道一共按了幾次。"""
+    # (收下, 略過, 丟掉, 處理, 排隊)。真的按鍵會彈跳，收下的邊緣比按的次數多
+    GOOD = (BOOT, (100, "BTN", 1), (150, "BTN", 0), (150, "EXTI", 1, 0, 0, 1, 0),
+            (300, "BTN", 1), (350, "BTN", 0), (350, "EXTI", 4, 0, 0, 4, 0))
+
+    def errs(self, *events, pressed=2):
+        return cl.check(log(*events), pressed=pressed).errors
+
+    def test_exact_count_passes(self):
+        self.assertEqual(self.errs(*self.GOOD), [])
+
+    def test_one_less_or_one_more_fails(self):
+        for n in (1, 3):
+            self.assertTrue(any(f"按了 {n} 次" in e for e in self.errs(*self.GOOD, pressed=n)))
+
+    def test_still_pressed_at_the_end_fails(self):
+        self.assertTrue(any("放開" in e for e in self.errs(*self.GOOD[:5])))
+
+    def test_dropped_edge_fails(self):
+        self.assertTrue(any("丟掉 1" in e for e in self.errs(*self.GOOD[:-1], (350, "EXTI", 4, 0, 1, 3, 0))))
+
+    def test_edge_that_went_nowhere_fails(self):
+        self.assertTrue(any("對不起來" in e for e in self.errs(*self.GOOD[:-1], (350, "EXTI", 4, 0, 0, 3, 0))))
+
+    def test_fewer_edges_than_presses_fails(self):
+        self.assertTrue(any("邊緣" in e for e in self.errs(*self.GOOD[:-1], (350, "EXTI", 1, 0, 0, 1, 0))))
+
+    def test_no_report_fails(self):
+        self.assertTrue(self.errs(*[e for e in self.GOOD if e[1] != "EXTI"]))
+
+
+class Hclk(unittest.TestCase):
+    def test_only_the_expected_frequency_passes(self):
+        lines = log((0, "BOOT", "esp32c3", 160000000, 1))
+        self.assertEqual(cl.check(lines, hclk=160000000).errors, [])
+        self.assertTrue(any("160000000" in e for e in cl.check(lines, hclk=80000000).errors))
 
 
 if __name__ == "__main__":

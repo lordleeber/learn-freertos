@@ -2,7 +2,7 @@
 # 編譯 ESP32-C3 的韌體，再把 bootloader、分割表、韌體合成一整顆 flash 的內容，給 QEMU 用。
 #
 # 用法：scripts/esp32c3_build.sh [rtos|slow|burst|trouble ...]        預設全部都編
-# 產物：build/esp32c3/<名稱>.bin（flash 內容）、<名稱>.elf、efuse.bin
+# 產物：build/esp32c3/<名稱>.bin（flash 內容）、<名稱>.elf、efuse.bin，以及燒進板子用的 <名稱>/
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -26,6 +26,10 @@ for firmware in "${@:-rtos slow burst trouble}"; do
         fi
         cp "$BUILD/learn_freertos_esp32c3.elf" "$OUT/$name.elf"
         "$ESP_PYTHON" "$ROOT/scripts/esp32c3_flash_image.py" "$BUILD" "$OUT/$name.bin"
+        # 燒板子用同樣的三個檔案，只是分開燒，不必連空白的部分都寫一遍。flash_args 記著位址
+        rm -rf -- "${OUT:?}/$name"
+        mkdir "$OUT/$name"
+        (cd "$BUILD" && cp --parents flash_args $(sed -nE 's/^0x[0-9a-f]+ //p' flash_args) "$OUT/$name/")
         echo "esp32c3_build: $name 完成"
     done
 done

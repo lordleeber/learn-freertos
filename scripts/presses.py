@@ -40,6 +40,11 @@ def schedule(seed, count, width=(10, 40), gap=(150, 600), start=500):
     return out
 
 
+def hold(start):
+    """從 start 起一直按著，到模擬結束都不放。"""
+    return [(start, 2**31)]
+
+
 def pulses(presses, seed, bounce):
     """回傳準位為「按著」的每一段。去彈跳要認的那一段仍然結束在原本的放開時間。"""
     if not bounce:
@@ -90,10 +95,11 @@ def main():
     ap.add_argument("--hex", type=Path, required=True)
     ap.add_argument("--edges", type=Path)
     ap.add_argument("--bounce", action="store_true")
+    ap.add_argument("--hold", action="store_true", help="從 --start 起一直按著不放，不看 --count")
     a = ap.parse_args()
     if a.count < 1:
         ap.error("--count 至少要 1")
-    p = schedule(a.seed, a.count, start=a.start)
+    p = hold(a.start) if a.hold else schedule(a.seed, a.count, start=a.start)
     q = pulses(p, a.seed, a.bounce)
     if len(q) > MAX_PULSES:
         ap.error(f"一共 {len(q)} 段，超過 board/qemu/port.c 的上限 {MAX_PULSES}，請減少 --count")
